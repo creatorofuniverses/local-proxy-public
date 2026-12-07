@@ -1,4 +1,4 @@
-# local-proxy
+# ![local-proxy](docs/assets/local-proxy-header.png)
 
 [English version](README.md)
 
