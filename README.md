@@ -2,19 +2,70 @@
 
 [Русская версия](README.ru.md)
 
-**A self-hosted HTTP proxy for measuring real LLM API traffic.** Keep provider credentials on your machine, give each project a revocable key, and use PostgreSQL and Grafana to see how its calls behave.
+**A self-hosted HTTP proxy for measuring real LLM API traffic.** Keep provider credentials on your machine, give each project a revocable key, and inspect its calls in an HTML report or in Grafana.
 
 Use local-proxy when your applications already speak the provider's API and you want to know which calls fail, how long they take, how much they cost when cost is reported, and whether a router honored a requested backend. For example, you can compare OpenRouter and Polza.ai on traffic your apps already send or trace a spike in timeouts to a particular router and model.
 
-## How it works
+## Choose how to run
 
-1. Your app sends its usual request to `http://127.0.0.1:9099/<provider>/<api-path>` with a virtual key (`lp_…`). The `<provider>` route selects the configured upstream.
-2. The proxy checks the key and its provider permissions, supplies upstream credentials, and forwards the original request body through the provider's own API. Streaming responses flow back to the client as they arrive. The client and upstream retain their own routing, retry, and fallback behavior.
-3. The proxy records selected metadata such as timings, outcomes, models, token counts, and reported cost. A separate worker can look up the actual backend for eligible OpenRouter, Polza.ai, and AllTokens calls. The requested backend, the response's attribution, and lookup evidence are recorded separately.
+- **[Portable Linux](#portable-linux-quickstart)**. Run a single binary with embedded PostgreSQL and generate a standalone HTML report. The host needs no Docker, root access, or separate PostgreSQL installation.
+- **[Docker Compose](#quickstart-with-docker-compose)**. Start the proxy, PostgreSQL, Grafana, and the route-enrichment worker together.
+
+Both quickstarts use `curl` and an OpenRouter API key that can call `openai/gpt-4o-mini`.
+
+## Portable Linux quickstart
+
+### 1. Get the Linux binary
+
+Run on Linux amd64 or arm64 with glibc 2.25 or newer. You can copy a built binary to the host and run it from any writable directory as a regular user.
+
+To build it yourself, run these commands from the repository root on a machine with Go 1.25 or newer, Bash, `curl`, `unzip`, and `sha256sum`.
+
+```sh
+scripts/build-portable.sh amd64
+cp dist/proxy-portable-linux-amd64 ./proxy
+```
+
+For an ARM host, use `arm64` in both commands. If you build on a different machine, copy the resulting binary to the Linux host as `./proxy`. Run the remaining steps on that host.
+
+### 2. Configure and start
+
+```sh
+mkdir -p lp-home
+cat > lp-home/config.yaml <<'YAML'
+listen: "127.0.0.1:9099"
+providers:
+  - name: openrouter
+    base_url: "https://openrouter.ai"
+    key_env: OPENROUTER_API_KEY
+    cost_currency: credits
+YAML
+touch lp-home/.env
+chmod 600 lp-home/.env
+```
+
+Add `OPENROUTER_API_KEY=<your OpenRouter key>` to `lp-home/.env`. Leave `DATABASE_URL` unset in the file and in your shell. `start` sets up and runs the embedded database in `lp-home` and prints the listen address when the proxy is ready.
+
+```sh
+./proxy portable --home ./lp-home start
+./proxy portable --home ./lp-home keys issue --project demo --providers openrouter
+```
+
+Save the `lp_…` key and [send a test request](#send-a-test-request).
+
+### 3. Open the HTML report
+
+After the request, generate `report.html` and open it in a browser to see recorded calls, latency, failures, and reported cost.
+
+```sh
+./proxy portable --home ./lp-home report --since 1d --out report.html
+```
+
+When you're done, run `./proxy portable --home ./lp-home stop`. Your data stays in `lp-home`. [Portable operations and backups](docs/operations.md#portable-linux)
 
 ## Quickstart with Docker Compose
 
-You'll need Docker with Compose, `curl`, and an OpenRouter API key that can call `openai/gpt-4o-mini`. Run these commands from a fresh checkout. Compose builds the Go binary inside Docker and runs the proxy, PostgreSQL, Grafana, and the route-enrichment worker.
+Run these commands from a fresh checkout on a machine with Docker and Compose. Compose builds the Go binary inside Docker.
 
 ### 1. Configure one provider
 
@@ -48,7 +99,7 @@ curl -fsS --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:9099/r
 
 The readiness check retries while the proxy and PostgreSQL come up. If it still fails, check `docker compose logs --tail 100 proxy postgres`.
 
-### 3. Issue a project key and send a request
+### 3. Issue a project key
 
 ```sh
 DB_URL='postgres://proxy:proxy@postgres:5432/proxy?sslmode=disable'
@@ -56,7 +107,22 @@ docker compose exec -T proxy /proxy keys issue --database-url "$DB_URL" \
   --project demo --providers openrouter
 ```
 
-Save the `lp_…` key printed by `issue`. The full key is shown once. Read it into your shell without putting it into shell history, then send a Chat Completions request.
+Save the `lp_…` key and [send a test request](#send-a-test-request).
+
+### 4. Find your first call
+
+Wait a few seconds after the request, then export the recorded call as JSON Lines. A successful call shows `provider: openrouter`, `http_status: 200`, and `outcome: ok`.
+
+```sh
+docker compose exec -T proxy /proxy export --database-url "$DB_URL" \
+  --project demo --from 10m
+```
+
+You can also open Grafana at `http://127.0.0.1:9999`, sign in as `admin` with `GF_ADMIN_PASSWORD` from `.env`, and open **local-proxy: модели и провайдеры** (models and providers). The bundled dashboard labels are mostly in Russian. When you're done, run `docker compose down` from `deploy/` to stop the stack. Its named data volumes persist.
+
+## Send a test request
+
+Use the `lp_…` key printed by `keys issue` in either mode. The full key is shown once. Read it into your shell without putting it into shell history, then send a Chat Completions request.
 
 ```sh
 printf 'Paste the project key: '
@@ -71,16 +137,13 @@ curl --fail-with-body --silent --show-error \
   -d '{"model":"openai/gpt-4o-mini","messages":[{"role":"user","content":"Say hello in one sentence."}],"max_tokens":32}'
 ```
 
-### 4. Find your first call
+After the request, [open the portable HTML report](#3-open-the-html-report) or [find the recorded call in the Compose stack](#4-find-your-first-call).
 
-After a few seconds, export the recorded call as JSON Lines. A successful call shows `provider: openrouter`, `http_status: 200`, and `outcome: ok`.
+## How it works
 
-```sh
-docker compose exec -T proxy /proxy export --database-url "$DB_URL" \
-  --project demo --from 10m
-```
-
-You can also open Grafana at `http://127.0.0.1:9999`, sign in as `admin` with `GF_ADMIN_PASSWORD` from `.env`, and open **local-proxy: модели и провайдеры** (models and providers). The bundled dashboard labels are mostly in Russian. When you're done, run `docker compose down` from `deploy/` to stop the stack. Its named data volumes persist.
+1. Your app sends its usual request to `http://127.0.0.1:9099/<provider>/<api-path>` with a virtual key (`lp_…`). The `<provider>` route selects the configured upstream.
+2. The proxy checks the key and its provider permissions, supplies upstream credentials, and forwards the original request body through the provider's own API. Streaming responses flow back to the client as they arrive. The client and upstream retain their own routing, retry, and fallback behavior.
+3. The proxy records selected metadata such as timings, outcomes, models, token counts, and reported cost. A separate worker can look up the actual backend for eligible OpenRouter, Polza.ai, and AllTokens calls. The requested backend, the response's attribution, and lookup evidence are recorded separately.
 
 ## Connect an existing app
 
@@ -105,11 +168,10 @@ See the [example configuration](deploy/config.example.yaml) and [provider setup]
 | **Helicone AI Gateway** | Use an OpenAI-compatible gateway with automatic fallbacks and an observability platform for sessions, cost tracking, and dashboards. [Helicone overview](https://docs.helicone.ai/gateway/overview) |
 | **OpenRouter** | Use a hosted API that routes inference across model providers. You can also configure OpenRouter as an upstream of local-proxy and inspect its routing alongside other providers. [OpenRouter quickstart](https://openrouter.ai/docs/quickstart) · [Provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) |
 
-## Data and deployment
+## Telemetry
 
 - **Metadata storage.** PostgreSQL and exports contain selected call fields and can include provider request identifiers. Prompts, completions, full API keys, and raw provider error messages are excluded from telemetry. The configured upstream still receives the request content it needs to serve the call. [Data schema](docs/schema.md)
 - **Read the metrics in context.** Provider comparisons describe the traffic your apps sent. Latency and failure differences can reflect workload mix, and token, cost, and backend attribution depend on the data each provider returns. [How to read the dashboards](docs/operations.md#read-the-telemetry)
-- **Pick a deployment mode.** Compose is the path for Grafana and a containerized PostgreSQL. The [portable Linux build](docs/operations.md#portable-linux) bundles PostgreSQL for a non-root host without Docker and can produce a standalone HTML report.
 
 ## More documentation
 

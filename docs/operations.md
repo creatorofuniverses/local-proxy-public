@@ -1,6 +1,6 @@
 # Operating local-proxy
 
-[Русская версия](operations.ru.md) · [Quickstart](../README.md#quickstart-with-docker-compose)
+[Русская версия](operations.ru.md) · [Portable quickstart](../README.md#portable-linux-quickstart) · [Compose quickstart](../README.md#quickstart-with-docker-compose)
 
 ## Configure providers
 
@@ -102,21 +102,7 @@ Restore with `pg_restore` into an empty PostgreSQL database before pointing the 
 
 ## Portable Linux
 
-The portable build includes PostgreSQL 17 and manages a separate enrichment worker. Run it as a regular user on Linux amd64 or arm64 with glibc 2.25 or newer. This excludes Alpine/musl. To build from source, use Go 1.25 or newer, Bash, `curl`, `unzip`, and `sha256sum` on the build machine.
-
-```sh
-scripts/build-portable.sh amd64
-# For ARM hosts: scripts/build-portable.sh arm64
-```
-
-Copy `dist/proxy-portable-linux-<arch>` to the host as `./proxy`. On the host, create `lp-home/config.yaml` using the single-provider example in the README. Use `listen: "127.0.0.1:9099"` and omit `database_url` and `fallback_path` to use the embedded database and the home directory's fallback file. Put `OPENROUTER_API_KEY` in `lp-home/.env`, give that file mode `0600`, and keep `DATABASE_URL` unset in the file and process environment.
-
-```sh
-./proxy portable --home ./lp-home start
-./proxy portable --home ./lp-home keys issue --project demo --providers openrouter
-```
-
-Send the quickstart request using the new virtual key. Then inspect and back up the local instance.
+The [portable quickstart](../README.md#portable-linux-quickstart) covers building or copying the Linux binary, configuring `lp-home`, and making the first request. The commands below assume that home already exists.
 
 ```sh
 ./proxy portable --home ./lp-home status

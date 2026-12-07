@@ -1,6 +1,6 @@
 # Эксплуатация local-proxy
 
-[English version](operations.md) · [Быстрый старт](../README.ru.md#быстрый-старт-с-docker-compose)
+[English version](operations.md) · [Быстрый старт в portable-режиме](../README.ru.md#быстрый-старт-в-portable-режиме) · [Быстрый старт с Compose](../README.ru.md#быстрый-старт-с-docker-compose)
 
 ## Настройка провайдеров
 
@@ -102,21 +102,7 @@ chmod 700 backups
 
 ## Portable-режим для Linux
 
-Portable-сборка включает PostgreSQL 17 и управляет отдельным воркером обогащения. Она работает под обычным пользователем на Linux amd64 или arm64 с glibc от 2.25. Alpine/musl не поддерживается. Для сборки нужны Go 1.25 или новее, Bash, `curl`, `unzip` и `sha256sum`.
-
-```sh
-scripts/build-portable.sh amd64
-# Для ARM-хостов: scripts/build-portable.sh arm64
-```
-
-Скопируйте `dist/proxy-portable-linux-<arch>` на хост под именем `./proxy`. Создайте на хосте `lp-home/config.yaml` по примеру из README. Укажите `listen: "127.0.0.1:9099"` и опустите `database_url` и `fallback_path`, чтобы использовать встроенную базу и резервный файл в домашнем каталоге экземпляра. Укажите `OPENROUTER_API_KEY` в `lp-home/.env`, задайте файлу права `0600` и оставьте `DATABASE_URL` незаданным в файле и в окружении.
-
-```sh
-./proxy portable --home ./lp-home start
-./proxy portable --home ./lp-home keys issue --project demo --providers openrouter
-```
-
-Отправьте запрос из быстрого старта с новым виртуальным ключом. Для просмотра и резервного копирования данных используйте следующие команды.
+[Быстрый старт](../README.ru.md#быстрый-старт-в-portable-режиме) объясняет, как собрать или скопировать бинарник для Linux, настроить `lp-home` и отправить первый запрос. Команды ниже рассчитаны на уже настроенный экземпляр.
 
 ```sh
 ./proxy portable --home ./lp-home status
