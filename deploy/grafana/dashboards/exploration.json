@@ -1,0 +1,1375 @@
+{
+  "id": null,
+  "uid": "local-proxy-exploration",
+  "title": "local-proxy: разведка данных",
+  "description": "Не закупочный, а разведочный дашборд: распределения вместо средних, выбросы вместо сумм, разрезы, которые обычно никто не смотрит. Источник — Postgres, таблица calls. Не дублирует панели dashboard «надёжность» (failures/1000, расход по валютам, недельные/месячные сводки, сравнение моделей).",
+  "tags": [
+    "local-proxy",
+    "exploration"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "provider",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "pg-calls"
+        },
+        "query": "SELECT DISTINCT provider FROM calls ORDER BY 1",
+        "definition": "SELECT DISTINCT provider FROM calls ORDER BY 1",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "model",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "pg-calls"
+        },
+        "query": "SELECT DISTINCT model FROM calls WHERE model <> '' ORDER BY 1",
+        "definition": "SELECT DISTINCT model FROM calls WHERE model <> '' ORDER BY 1",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "upstream",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "pg-calls"
+        },
+        "query": "SELECT DISTINCT upstream_provider FROM calls WHERE upstream_provider <> '' ORDER BY 1",
+        "definition": "SELECT DISTINCT upstream_provider FROM calls WHERE upstream_provider <> '' ORDER BY 1",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Распределения (не средние)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "histogram",
+      "title": "Гистограмма ttft_ms",
+      "description": "Форма распределения времени до первого токена, а не одно среднее число. Два горба означают, что часть запросов обслуживают материально разные апстримы или пути обработки (быстрый кэш/маршрут и медленный) — по среднему или даже p95 это не видно, а по форме гистограммы видно сразу. Считается только по стримовым вызовам: ttft_ms заполняется исключительно у них, у нестримовых он NULL по построению (см. смежную секцию про модели/апстримы, там это учтено явно).",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT ttft_ms AS value FROM calls WHERE $__timeFilter(ts) AND ttft_ms IS NOT NULL",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "bucketOffset": 0
+      }
+    },
+    {
+      "id": 3,
+      "type": "histogram",
+      "title": "Гистограмма total_ms",
+      "description": "Форма распределения полного времени обработки запроса. Длинный правый хвост — редкие, но очень медленные запросы, которые не видны в среднем и слабо видны даже в p95, если их мало. Заполнен всегда (total_ms NOT NULL), в отличие от ttft_ms.",
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT total_ms AS value FROM calls WHERE $__timeFilter(ts)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "bucketOffset": 0
+      }
+    },
+    {
+      "id": 4,
+      "type": "heatmap",
+      "title": "Тепловая карта ttft_ms по часам суток",
+      "description": "Каждая точка — реальное значение ttft_ms одного вызова, перенесённое на условный час суток (0–23), затем автоматически разбито на бины по времени и по значению. Показывает, когда именно роутер деградирует: если яркая полоса лежит не по всей высоте, а смещается или раздваивается в определённые часы — деградация привязана к времени суток (нагрузка у провайдера), а не является случайным шумом. Только стримовые вызовы (ttft_ms IS NOT NULL).",
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT (date_trunc('day', now()) + (extract(hour FROM ts) * interval '1 hour')) AS time, ttft_ms AS value FROM calls WHERE $__timeFilter(ts) AND ttft_ms IS NOT NULL ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "calculate": true,
+        "yAxis": {
+          "unit": "ms"
+        },
+        "color": {
+          "mode": "scheme",
+          "scheme": "Turbo",
+          "steps": 64
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "row",
+      "title": "Аномалии, которые обычно не замечают",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Разбивка по finish_reason / native_finish_reason",
+      "description": "finish_reason='length' означает, что ответ был обрублен по лимиту токенов, а не потому что модель закончила говорить — это тихо портит качество ответов, и его почти никогда не смотрят отдельно. native_finish_reason — как это же назвал сам апстрим (иногда расходится с нормализованным finish_reason). LIMIT 100 по числу групп.",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, provider, CASE WHEN finish_reason = '' THEN '(пусто)' ELSE finish_reason END AS finish_reason, CASE WHEN native_finish_reason = '' THEN '(пусто)' ELSE native_finish_reason END AS native_finish_reason, count(*) AS calls FROM calls WHERE $__timeFilter(ts) GROUP BY model, provider, finish_reason, native_finish_reason ORDER BY calls DESC LIMIT 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "20 самых медленных вызовов",
+      "description": "Не перцентиль, а конкретные строки — по ним можно посмотреть, что это за модель/провайдер и был ли вообще токен на выходе (completion_tokens). Если total_ms огромный, а completion_tokens мал или NULL — это тот же паттерн, что и в панели «долго ждали и почти ничего не получили».",
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT ts, provider, model, ttft_ms, total_ms, prompt_tokens, completion_tokens, outcome FROM calls WHERE $__timeFilter(ts) ORDER BY total_ms DESC NULLS LAST LIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "20 самых дорогих вызовов",
+      "description": "Только строки с известной ценой (cost_reported IS NOT NULL) — успех без сообщённой цены сюда не попадает и не занижает картину нулями. Полезно поймать единичный аномально дорогой запрос (например, огромный контекст), который не виден в суммарном расходе по валютам.",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT ts, provider, model, cost_reported, cost_currency, outcome FROM calls WHERE $__timeFilter(ts) AND cost_reported IS NOT NULL ORDER BY cost_reported DESC LIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Долго ждали, получили мало (total_ms высокий, completion_tokens низкий)",
+      "description": "ms_per_completion_token = total_ms / completion_tokens, отсортировано по убыванию. Большое значение — заплатили временем (и деньгами) за почти пустой ответ: либо ранний обрыв по finish_reason, либо апстрим завис перед коротким ответом. completion_tokens=0 не делит на ноль (NULLIF) и уходит в конец списка, а не роняет панель.",
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT ts, provider, model, total_ms, completion_tokens, prompt_tokens, outcome, round(total_ms::numeric / NULLIF(completion_tokens, 0), 1) AS ms_per_completion_token FROM calls WHERE $__timeFilter(ts) AND completion_tokens IS NOT NULL ORDER BY ms_per_completion_token DESC NULLS LAST LIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Токены и деньги",
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "histogram",
+      "title": "Распределение prompt_tokens и completion_tokens",
+      "description": "Две гистограммы в одном масштабе времени: длинный хвост prompt_tokens обычно означает редкие вызовы с огромным контекстом (RAG, длинная история чата) — это разный профиль нагрузки от обычного короткого запроса, и в среднем он тонет. Заполнено только там, где токены вообще сообщены роутером (сейчас — единицы строк, см. отчёт).",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT prompt_tokens FROM calls WHERE $__timeFilter(ts) AND prompt_tokens IS NOT NULL",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT completion_tokens FROM calls WHERE $__timeFilter(ts) AND completion_tokens IS NOT NULL",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true
+        },
+        "bucketOffset": 0
+      }
+    },
+    {
+      "id": 12,
+      "type": "bargauge",
+      "title": "Доля reasoning_tokens в completion_tokens, по моделям",
+      "description": "Показывает, какие модели реально «думают» токенами рассуждения, а не просто отвечают. Высокая доля — платите не только за видимый ответ, но и за скрытые рассуждения. Знаменатель защищён NULLIF от деления на ноль; модели без единого reasoning_tokens в панель не попадают (не показывать 0% там, где данных просто нет).",
+      "gridPos": {
+        "x": 8,
+        "y": 27,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, sum(reasoning_tokens) AS reasoning_sum, sum(completion_tokens) AS completion_sum, round(100.0 * sum(reasoning_tokens) / NULLIF(sum(completion_tokens), 0), 1) AS reasoning_share_pct FROM calls WHERE $__timeFilter(ts) AND reasoning_tokens IS NOT NULL GROUP BY model ORDER BY reasoning_share_pct DESC NULLS LAST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "bargauge",
+      "title": "Доля cached_tokens в prompt_tokens, по моделям",
+      "description": "Реальная экономия денег, на которую обычно никто не смотрит: если промпт-кэш роутера работает, часть prompt_tokens не тарифицируется по полной цене. Низкая доля при повторяющихся длинных системных промптах — сигнал, что кэш не срабатывает и деньги теряются впустую.",
+      "gridPos": {
+        "x": 16,
+        "y": 27,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, sum(cached_tokens) AS cached_sum, sum(prompt_tokens) AS prompt_sum, round(100.0 * sum(cached_tokens) / NULLIF(sum(prompt_tokens), 0), 1) AS cache_hit_pct FROM calls WHERE $__timeFilter(ts) AND cached_tokens IS NOT NULL GROUP BY model ORDER BY cache_hit_pct DESC NULLS LAST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Скорость генерации: completion_tokens в секунду stream_ms, по модели и провайдеру",
+      "description": "completion_tokens * 1000 / stream_ms, усреднено. Показывает, насколько быстро модель реально генерирует текст (в отличие от ttft_ms — это время до первого токена, а не скорость самой генерации). Только стримовые вызовы с известными токенами и stream_ms > 0 (NULLIF защищает от деления на ноль).",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, provider, count(*) AS samples, round(avg(completion_tokens::numeric * 1000 / NULLIF(stream_ms, 0)), 2) AS avg_tokens_per_sec FROM calls WHERE $__timeFilter(ts) AND stream_ms IS NOT NULL AND completion_tokens IS NOT NULL GROUP BY model, provider ORDER BY avg_tokens_per_sec DESC NULLS LAST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 15,
+      "type": "row",
+      "title": "Кто и что реально происходит",
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "Апстримы внутри провайдера: объём и задержка (p95)",
+      "description": "provider — это роутер (openrouter/routerai), upstream_provider — тот, кто фактически обслужил запрос ВНУТРИ роутера (например, DeepInfra/Fireworks/Together за OpenRouter). Поле заполняется, только когда роутер его отдаёт — пустые строки не выброшены, показаны отдельно как upstream_provider=''. В отличие от dashboard «надёжность» (там тот же разрез, но по failures_per_1000), здесь — объём и задержка, чтобы увидеть, что один роутер тихо раскидывает трафик по бэкендам разного качества.",
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT provider, upstream_provider, count(*) AS calls, round(100.0 * count(*) / sum(count(*)) OVER (PARTITION BY provider), 1) AS pct_of_provider, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS p95_total_ms FROM calls WHERE $__timeFilter(ts) GROUP BY provider, upstream_provider ORDER BY provider, calls DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Стримовые vs нестримовые: счёт и задержки",
+      "description": "ttft_ms существует по построению только у стримовых вызовов (stream=true) — у нестримовых он всегда NULL, это не пропуск данных. ttft_samples показывает, сколько именно строк вообще участвовало в перцентиле ttft для каждой группы.",
+      "gridPos": {
+        "x": 12,
+        "y": 44,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT stream, count(*) AS calls, percentile_cont(0.5) WITHIN GROUP (ORDER BY total_ms) AS p50_total_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS p95_total_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms, count(*) FILTER (WHERE ttft_ms IS NOT NULL) AS ttft_samples FROM calls WHERE $__timeFilter(ts) GROUP BY stream ORDER BY stream",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 18,
+      "type": "table",
+      "title": "Трафик по проектам (api_keys.project)",
+      "description": "Кто реально жжёт квоту: объём вызовов и учтённый расход по ключам, сгруппированным по project. Расход суммируется только там, где cost_reported известен (иначе строка не искажает сумму нулём). LIMIT 50 проектов.",
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT k.project, count(*) AS calls, round(sum(c.cost_reported) FILTER (WHERE c.cost_reported IS NOT NULL)::numeric, 4) AS spend FROM calls c JOIN api_keys k ON k.keyid = c.keyid WHERE $__timeFilter(c.ts) GROUP BY k.project ORDER BY calls DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 19,
+      "type": "table",
+      "title": "Активность по дням недели и часам (число вызовов)",
+      "description": "Матрица вызовов: строка — день недели (ISO, 1=Пн..7=Вс), столбцы — час суток 0..23. Раскрашена как тепловая карта (цвет фона ячейки по значению) — форма нагрузки видна одним взглядом: рабочие часы, ночные провалы, выбросы в неожиданное время. Число вызовов, не среднее — сами по себе нули означают отсутствие трафика, а не 'plotted as zero'.",
+      "gridPos": {
+        "x": 12,
+        "y": 52,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT CASE extract(isodow FROM ts) WHEN 1 THEN '1-Пн' WHEN 2 THEN '2-Вт' WHEN 3 THEN '3-Ср' WHEN 4 THEN '4-Чт' WHEN 5 THEN '5-Пт' WHEN 6 THEN '6-Сб' WHEN 7 THEN '7-Вс' END AS weekday, count(*) FILTER (WHERE extract(hour FROM ts) = 0) AS h00, count(*) FILTER (WHERE extract(hour FROM ts) = 1) AS h01, count(*) FILTER (WHERE extract(hour FROM ts) = 2) AS h02, count(*) FILTER (WHERE extract(hour FROM ts) = 3) AS h03, count(*) FILTER (WHERE extract(hour FROM ts) = 4) AS h04, count(*) FILTER (WHERE extract(hour FROM ts) = 5) AS h05, count(*) FILTER (WHERE extract(hour FROM ts) = 6) AS h06, count(*) FILTER (WHERE extract(hour FROM ts) = 7) AS h07, count(*) FILTER (WHERE extract(hour FROM ts) = 8) AS h08, count(*) FILTER (WHERE extract(hour FROM ts) = 9) AS h09, count(*) FILTER (WHERE extract(hour FROM ts) = 10) AS h10, count(*) FILTER (WHERE extract(hour FROM ts) = 11) AS h11, count(*) FILTER (WHERE extract(hour FROM ts) = 12) AS h12, count(*) FILTER (WHERE extract(hour FROM ts) = 13) AS h13, count(*) FILTER (WHERE extract(hour FROM ts) = 14) AS h14, count(*) FILTER (WHERE extract(hour FROM ts) = 15) AS h15, count(*) FILTER (WHERE extract(hour FROM ts) = 16) AS h16, count(*) FILTER (WHERE extract(hour FROM ts) = 17) AS h17, count(*) FILTER (WHERE extract(hour FROM ts) = 18) AS h18, count(*) FILTER (WHERE extract(hour FROM ts) = 19) AS h19, count(*) FILTER (WHERE extract(hour FROM ts) = 20) AS h20, count(*) FILTER (WHERE extract(hour FROM ts) = 21) AS h21, count(*) FILTER (WHERE extract(hour FROM ts) = 22) AS h22, count(*) FILTER (WHERE extract(hour FROM ts) = 23) AS h23 FROM calls WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "h[0-9]{2}"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-GrYlRd"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 20,
+      "type": "table",
+      "title": "Доля unparsed / peek_truncated по surface",
+      "description": "Обе строки означают одно и то же на разных этапах: outcome/метрики этой строки нельзя доверять полностью. unparsed — тело ответа не разобрано (сжатый Content-Encoding, который прокси не раскрывает, либо surface вне модели chat/messages). peek_truncated — model/stream не определены с уверенностью в пределах окна разбора запроса. В отличие от одноимённых панелей в dashboard «надёжность» (там срез только по chat/messages), здесь разрез по КАЖДОЙ surface — видно, какая доля картины вообще недоступна для наблюдения, включая 'other'.",
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT surface, count(*) AS calls, round(100.0 * count(*) FILTER (WHERE unparsed) / NULLIF(count(*), 0), 2) AS unparsed_pct, round(100.0 * count(*) FILTER (WHERE peek_truncated) / NULLIF(count(*), 0), 2) AS peek_truncated_pct FROM calls WHERE $__timeFilter(ts) GROUP BY surface ORDER BY calls DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 21,
+      "type": "row",
+      "title": "Модели и реальные апстримы: GLM vs DeepSeek и кто их обслуживает",
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 22,
+      "type": "stat",
+      "title": "Доля стримовых вызовов (контекст для всех ttft-панелей ниже)",
+      "description": "ttft_ms существует только у стримовых вызовов — у нестримовых он NULL по построению, это не дыра в данных. Если доля стрима низкая, значит панели про 'время до первого токена' и heatmap ниже описывают только эту часть трафика, а не весь трафик по модели/провайдеру — n_total рядом показывает знаменатель.",
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 6,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT CASE WHEN count(*) = 0 THEN 0 ELSE round(100.0 * count(*) FILTER (WHERE stream) / count(*), 1) END AS доля_стрима_pct, count(*) AS n_total FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "Насколько: ttft_ms и глубина рассуждений по моделям (одним взглядом)",
+      "description": "«ГЛМ думает дольше, чем DeepSeek» — это ДВЕ разные величины, и путать их нельзя: p50/p95_ttft_ms — сколько модель молчит перед первым токеном (портит ощущение от работы); reasoning_share_pct — какая доля completion_tokens ушла на рассуждения, а не на видимый ответ (портит счёт). Модель может тормозить по одной оси и быть нормальной по другой. n_ttft_samples — сколько СТРИМОВЫХ вызовов вообще попало в перцентиль ttft (только они имеют ttft_ms); n_total — все вызовы модели, из них считается reasoning_share. При малом n_ttft_samples перцентилю верить нельзя — это не ошибка панели, а честное указание на нехватку данных.",
+      "gridPos": {
+        "x": 6,
+        "y": 68,
+        "w": 18,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, count(*) AS n_total, count(ttft_ms) AS n_ttft_samples, percentile_cont(0.5) WITHIN GROUP (ORDER BY ttft_ms) AS p50_ttft_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms, sum(reasoning_tokens) AS reasoning_sum, sum(completion_tokens) AS completion_sum, round(100.0 * sum(reasoning_tokens) / NULLIF(sum(completion_tokens), 0), 1) AS reasoning_share_pct FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring}) GROUP BY model ORDER BY model",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 24,
+      "type": "table",
+      "title": "Скорость генерации по моделям (completion_tokens/сек, только стрим)",
+      "description": "Третья, отдельная от ttft_ms величина: быстрый первый токен при медленной последующей генерации — совсем другая проблема, чем долгое молчание с последующим быстрым ответом, и по одному ttft_ms их не различить. n — сколько вызовов имеют и stream_ms, и completion_tokens одновременно (только на них считается скорость); при малом n цифре верить нельзя.",
+      "gridPos": {
+        "x": 0,
+        "y": 76,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, count(*) FILTER (WHERE stream_ms IS NOT NULL AND completion_tokens IS NOT NULL) AS n, round(avg(completion_tokens::numeric * 1000 / NULLIF(stream_ms, 0)), 2) AS avg_tokens_per_sec FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring}) GROUP BY model ORDER BY model",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Когда: p95 ttft_ms по моделям во времени",
+      "description": "Динамика во времени, а не статичный перцентиль за весь период: если у одной модели p95 растёт только в определённые часы/дни, это говорит о нагрузке у провайдера в это время, а не о самой модели. Считается только по стримовым вызовам (ttft_ms IS NOT NULL) — см. индикатор доли стрима выше. При малом трафике в бакете точка становится шумной; сверяйтесь с n_ttft_samples в таблице «Насколько» выше.",
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(ts,'1h') AS time, model AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring}) AND ttft_ms IS NOT NULL GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "type": "heatmap",
+      "title": "Как и когда: ttft_ms по часам суток — модель: $model",
+      "description": "Панель повторяется по переменной $model (по одной копии на каждую выбранную модель). Если для модели тепло раздваивается по вертикали (два ярких уровня ttft_ms вместо одного) — вероятная причина не в самой модели, а в том, что часть её трафика обслуживают разные upstream_provider (см. соседние панели с разбивкой по апстриму ниже) или в разной нагрузке в разные часы (см. горизонтальную неоднородность). Только стримовые вызовы.",
+      "gridPos": {
+        "x": 0,
+        "y": 91,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT (date_trunc('day', now()) + (extract(hour FROM ts) * interval '1 hour')) AS time, ttft_ms AS value FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model = '$model' AND ttft_ms IS NOT NULL ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "calculate": true,
+        "yAxis": {
+          "unit": "ms"
+        },
+        "color": {
+          "mode": "scheme",
+          "scheme": "Turbo",
+          "steps": 64
+        }
+      },
+      "repeat": "model",
+      "repeatDirection": "h",
+      "maxPerRow": 4
+    },
+    {
+      "id": 27,
+      "type": "histogram",
+      "title": "Как: распределение ttft_ms по апстримам (модель: $model) — бимодальность",
+      "description": "Та же самая гистограмма ttft_ms, но разделённая transform'ом Partition by values на отдельные серии по upstream_provider (пустой upstream_provider показан отдельной серией 'не сообщён', а не молча выброшен). Если общая гистограмма модели бимодальна, а тут видно, что каждый отдельный апстрим сам по себе одномодальный — значит дело не в модели, а в том, что роутер тихо смешивает разные бэкенды под одной моделью. Сузьте $model до одной модели, чтобы сравнение было честным.",
+      "gridPos": {
+        "x": 12,
+        "y": 91,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT ttft_ms AS value, CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END AS upstream_provider FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model IN (${model:sqlstring}) AND ttft_ms IS NOT NULL",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "bucketOffset": 0
+      },
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "upstream_provider"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Одна модель через разные апстримы: p95 ttft_ms по upstream_provider",
+      "description": "Главная панель секции: если 'claude через Fireworks вдвое быстрее, чем через Together', именно здесь это видно — линия на каждый (model / upstream_provider). Сузьте $model до одной модели для честного сравнения бэкендов внутри неё. upstream_provider='' показан как 'не сообщён' отдельной линией, а не выброшен молча.",
+      "gridPos": {
+        "x": 0,
+        "y": 99,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(ts, '1h') AS time, model || ' / ' || CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring}) AND (upstream_provider IN (${upstream:sqlstring}) OR upstream_provider = '') AND ttft_ms IS NOT NULL GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Доля трафика по апстримам во времени",
+      "description": "Стек в 100% — если роутер тихо сменил бэкенд, здесь видна ступенька в составе трафика, которая объясняет одновременный скачок задержек на соседних панелях. 'не сообщён' — отдельная категория, не молчаливо отброшенные строки.",
+      "gridPos": {
+        "x": 12,
+        "y": 99,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(ts, '1h') AS time, CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END AS metric, count(*) AS value FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring}) AND (upstream_provider IN (${upstream:sqlstring}) OR upstream_provider = '') GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "percent"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 30,
+      "type": "table",
+      "title": "Насколько: запросы по (model × upstream_provider)",
+      "description": "Объём трафика, который каждый реальный апстрим обслуживает под каждой моделью, и его доля внутри модели (pct_of_model). upstream_provider='' показан как 'не сообщён' отдельной строкой — роутер мог просто не отдать это поле, это не ноль запросов.",
+      "gridPos": {
+        "x": 0,
+        "y": 107,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, provider, CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END AS upstream_provider, count(*) AS calls, round(100.0 * count(*) / sum(count(*)) OVER (PARTITION BY model), 1) AS pct_of_model FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring}) AND (upstream_provider IN (${upstream:sqlstring}) OR upstream_provider = '') GROUP BY model, provider, CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END ORDER BY model, calls DESC LIMIT 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 31,
+      "type": "table",
+      "title": "Время ответа по (model × upstream_provider)",
+      "description": "p50/p95/p99 для ttft_ms и total_ms в каждой ячейке (model, upstream_provider), рядом — n. Перцентиль по горстке запросов — шум: смотрите на цифру только если n заметно больше десятка-двух; при n=1-3 p95 совпадает с самим значением и ничего не говорит о типичном поведении.",
+      "gridPos": {
+        "x": 12,
+        "y": 107,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, provider, CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END AS upstream_provider, count(*) AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY ttft_ms) AS p50_ttft_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms, percentile_cont(0.99) WITHIN GROUP (ORDER BY ttft_ms) AS p99_ttft_ms, percentile_cont(0.5) WITHIN GROUP (ORDER BY total_ms) AS p50_total_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS p95_total_ms, percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms) AS p99_total_ms FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring}) AND (upstream_provider IN (${upstream:sqlstring}) OR upstream_provider = '') GROUP BY model, provider, CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END ORDER BY model, n DESC LIMIT 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 32,
+      "type": "table",
+      "title": "Надёжность по апстримам (отказов на 1000, с n)",
+      "description": "Та же формула отказов, что и в dashboard «надёжность» (surface IN ('chat','messages'), NOT unparsed AND NOT peek_truncated), но в разрезе (model, upstream_provider) и с учётом фильтров секции — чтобы увидеть, не является ли повышенная доля отказов у модели следствием конкретного апстрима, а не самой модели. n — знаменатель для этой ячейки; при малом n доверять цифре нельзя.",
+      "gridPos": {
+        "x": 0,
+        "y": 115,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT model, provider, CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END AS upstream_provider, count(*) AS n, round(1000.0 * count(*) FILTER (WHERE (\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)) / NULLIF(count(*), 0), 2) AS failures_per_1000 FROM calls WHERE $__timeFilter(ts) AND provider IN (${provider:sqlstring}) AND model <> '' AND model IN (${model:sqlstring}) AND (upstream_provider IN (${upstream:sqlstring}) OR upstream_provider = '') AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated GROUP BY model, provider, CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END ORDER BY n DESC LIMIT 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
+  ]
+}

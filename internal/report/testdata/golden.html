@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proxy report - box-1</title>
+<style>
+:root{--bg:#fff;--fg:#1c1f24;--muted:#5b6470;--line:#d9dde3;--head:#f2f4f7}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e6e8eb;--muted:#9aa3ae;--line:#2c3138;--head:#1f2328}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:960px;margin-inline:auto}
+h1{font-size:1.3rem;margin:0 0 4px}
+h2{font-size:1.05rem;margin:28px 0 6px}
+.meta,.note{color:var(--muted);font-size:.85rem;margin:0 0 8px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:max-content;font-size:.85rem}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:var(--head);font-weight:600}
+tr:last-child td{border-bottom:0}
+svg{display:block;width:100%;height:auto;fill:currentColor}
+svg text{fill:currentColor}
+.legend{list-style:none;padding:0;margin:6px 0 0;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.85rem}
+.sw{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+.empty{color:var(--muted)}
+</style>
+</head>
+<body>
+<h1>Proxy report</h1>
+<p class="meta">Host box-1. Window 2026-11-10 00:00 to 2026-11-13 00:00 UTC. Generated 2026-11-13 09:30 UTC.</p>
+
+<h2>Calls per day</h2>
+<div class="scroll" style="padding:8px"><svg viewBox="0 0 120 178" style="min-width:120px" role="img" aria-label="Calls per day by provider" preserveAspectRatio="xMinYMid meet"><rect x="8" y="128" width="28" height="28" fill="#2a6fdb"><title>2026-11-10 polzaai: 10</title></rect><rect x="8" y="16" width="28" height="112" fill="#e08a00"><title>2026-11-10 routerai: 40</title></rect><text x="22" y="13" font-size="9" text-anchor="middle">50</text><text x="22" y="169" font-size="9" text-anchor="middle">11-10</text><rect x="44" y="86" width="28" height="70" fill="#e08a00"><title>2026-11-11 routerai: 25</title></rect><text x="58" y="83" font-size="9" text-anchor="middle">25</text><text x="58" y="169" font-size="9" text-anchor="middle">11-11</text><rect x="80" y="142" width="28" height="14" fill="#2a6fdb"><title>2026-11-12 polzaai: 5</title></rect><text x="94" y="139" font-size="9" text-anchor="middle">5</text><text x="94" y="169" font-size="9" text-anchor="middle">11-12</text></svg><ul class="legend"><li><span class="sw" style="background:#2a6fdb"></span>polzaai</li><li><span class="sw" style="background:#e08a00"></span>routerai</li></ul></div>
+
+
+<h2>Failures per 1000</h2>
+<p class="note">chat/messages only</p>
+<div class="scroll"><table>
+<thead><tr><th>provider</th><th>model</th><th>n</th><th>failures per 1000</th></tr></thead>
+<tbody><tr><td>routerai</td><td>m&lt;script&gt;alert(1)&lt;/script&gt;</td><td>65</td><td>15.4</td></tr>
+<tr><td>polzaai</td><td>x</td><td>15</td><td>0.0</td></tr>
+</tbody>
+</table></div>
+
+<h2>Data quality</h2>
+
+<div class="scroll"><table>
+<thead><tr><th>what</th><th>calls</th></tr></thead>
+<tbody><tr><td>unparsed</td><td>2</td></tr>
+</tbody>
+</table></div>
+
+
+<h2>Fallback file</h2>
+<p class="note">3 event line(s) in the events fallback file: calls that could not be written to the database and are not in the tables above.</p>
+</body>
+</html>

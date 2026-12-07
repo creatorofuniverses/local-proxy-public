@@ -1,0 +1,1253 @@
+{
+  "id": null,
+  "uid": "local-proxy-reliability",
+  "title": "local-proxy: надёжность и расход",
+  "description": "Закупочные и диагностические панели по разделу 9 спеки. Источник — Postgres, таблица calls.",
+  "tags": [
+    "local-proxy",
+    "reliability"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Закупочный вопрос: обзор",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Всего запросов",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM calls WHERE $__timeFilter(ts)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Всего отказов",
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value\nFROM calls\nWHERE $__timeFilter(ts)\n  AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated\n  AND (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "description": "Популяция ограничена surface IN ('chat','messages') и разобранными строками (NOT unparsed AND NOT peek_truncated, раздел 11) — см. панель представительности."
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Отказов на 1000 запросов",
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 5
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  CASE WHEN count(*) = 0 THEN 0 ELSE\n    round(1000.0 * count(*) FILTER (WHERE (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n    )) / count(*), 2)\n  END AS value\nFROM calls\nWHERE $__timeFilter(ts)\n  AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 10
+              },
+              {
+                "color": "red",
+                "value": 50
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "description": "Формула фиксирована спекой (раздел 9.1) — числитель по outcome, знаменатель — все запросы за период среди surface IN ('chat','messages') И разобранные (NOT unparsed AND NOT peek_truncated, раздел 11) — см. панель представительности."
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Потери и фолбэк телеметрии (dropped/fallback_events_total)",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 7,
+        "h": 5
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT\n  ts AS time,\n  greatest(dropped_events_total - lag(dropped_events_total) OVER (ORDER BY ts), 0) AS dropped_events,\n  greatest(fallback_events_total - lag(fallback_events_total) OVER (ORDER BY ts), 0) AS fallback_events\nFROM proxy_health\nWHERE $__timeFilter(ts)\nORDER BY ts",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "description": "Два счётчика store.Async (internal/store/async.go), оба снимаются раз в минуту в proxy_health (internal/store/health.go, StartHealthRecorder) и здесь превращаются в разницу между соседними точками (greatest(diff, 0) — оба счётчика монотонные per-process и обнуляются при рестарте, без greatest получился бы ложный отрицательный всплеск). dropped_events — Async.Dropped(): события, безвозвратно потерянные (очередь переполнена И запись в JSONL-фолбэк тоже не удалась). fallback_events — Async.FallbackWritten(): события, успешно дозаписанные в JSONL-фолбэк вместо Postgres — НЕ потеря с точки зрения процесса, но файл никогда не вычитывается обратно в БД (см. README, «Известные ограничения»), так что до ручной загрузки эти строки так же отсутствуют в calls, как и настоящие потери — именно поэтому оба ряда на одном графике. Те же два счётчика — по текущему значению, для точечной проверки — отдаёт HTTP-эндпоинт /metrics (proxy.MetricsHandler)."
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "AUTH: отказ реального ключа провайдера",
+      "gridPos": {
+        "x": 19,
+        "y": 1,
+        "w": 5,
+        "h": 5
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM calls WHERE $__timeFilter(ts) AND error_class IN ('auth', 'token_auth')",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "description": "Виртуальные ключи отбраковываются до записи в calls (раздел 5) — error_class='auth' или 'token_auth' внутри calls может означать только то, что НАШ ключ провайдера отозван, истёк или исчерпан; token_auth — эндпоинт OAuth отклонил наш ключ авторизации. Какой именно ключ пула (upstream_key_label; NULL — default) — в таблице детализации ниже."
+    },
+    {
+      "id": 7,
+      "type": "row",
+      "title": "Отказы по провайдерам",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Отказов на 1000 по провайдерам — какой роутер надёжнее",
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  provider,\n  round(1000.0 * count(*) FILTER (WHERE (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )) / NULLIF(count(*), 0), 2) AS failures_per_1000\nFROM calls\nWHERE $__timeFilter(ts)\n  AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated\nGROUP BY provider\nORDER BY failures_per_1000 DESC NULLS LAST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Популяция: surface IN ('chat','messages'), NOT unparsed AND NOT peek_truncated (раздел 11)."
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "AUTH-отказы по провайдерам (детализация индикатора)",
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  provider,\n  COALESCE(upstream_key_label, 'default') AS upstream_key_label,\n  count(*) AS auth_failures,\n  max(ts) AS last_seen\nFROM calls\nWHERE $__timeFilter(ts) AND error_class IN ('auth', 'token_auth')\nGROUP BY provider, COALESCE(upstream_key_label, 'default')\nORDER BY auth_failures DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Классификация отказов",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Отказы по error_class во времени (stream_broken — отдельной линией)",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 16,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT\n  $__timeGroup(ts, '1h') AS time,\n  CASE\n    WHEN outcome = 'stream_broken' THEN 'stream_broken'\n    WHEN outcome = 'client_abort' THEN 'client_abort_no_ttft'\n    ELSE error_class\n  END AS metric,\n  count(*) AS value\nFROM calls\nWHERE $__timeFilter(ts)\n  AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated\n  AND (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )\nGROUP BY 1, metric\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Разбивка того же числителя, что и на панели «Всего отказов» — та же популяция: surface IN ('chat','messages'), NOT unparsed AND NOT peek_truncated."
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Доля stream_broken, % от всех запросов",
+      "gridPos": {
+        "x": 16,
+        "y": 17,
+        "w": 4,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  CASE WHEN count(*) = 0 THEN 0 ELSE\n    round(100.0 * count(*) FILTER (WHERE outcome = 'stream_broken') / count(*), 2)\n  END AS value\nFROM calls\nWHERE $__timeFilter(ts)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Доля трафика на surface='other' (неразобранная поверхность)",
+      "gridPos": {
+        "x": 20,
+        "y": 17,
+        "w": 4,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  CASE WHEN count(*) = 0 THEN 0 ELSE\n    round(100.0 * count(*) FILTER (WHERE surface = 'other') / count(*), 2)\n  END AS value\nFROM calls\nWHERE $__timeFilter(ts)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "description": "Насколько репрезентативна закупочная метрика: доля запросов на поверхности, которая не была разобрана как chat/messages."
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Задержки",
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "ttft_ms: p50 / p95 / p99",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT\n  $__timeGroup(ts, '1h') AS time,\n  percentile_cont(0.50) WITHIN GROUP (ORDER BY ttft_ms) AS p50_ttft_ms,\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms,\n  percentile_cont(0.99) WITHIN GROUP (ORDER BY ttft_ms) AS p99_ttft_ms\nFROM calls\nWHERE $__timeFilter(ts) AND ttft_ms IS NOT NULL\nGROUP BY 1\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "total_ms: p50 / p95 / p99",
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT\n  $__timeGroup(ts, '1h') AS time,\n  percentile_cont(0.50) WITHIN GROUP (ORDER BY total_ms) AS p50_total_ms,\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS p95_total_ms,\n  percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms) AS p99_total_ms\nFROM calls\nWHERE $__timeFilter(ts)\nGROUP BY 1\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Разрыв ttfb → ttft (очередь на стороне апстрима)",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "time_series",
+          "rawSql": "SELECT\n  $__timeGroup(ts, '1h') AS time,\n  percentile_cont(0.50) WITHIN GROUP (ORDER BY (ttft_ms - ttfb_ms)) AS p50_gap_ms,\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY (ttft_ms - ttfb_ms)) AS p95_gap_ms\nFROM calls\nWHERE $__timeFilter(ts) AND ttft_ms IS NOT NULL AND ttfb_ms IS NOT NULL\nGROUP BY 1\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "ttfb — до заголовков ответа апстрима; ttft — до первого полезного чанка. Разрыв — время, которое апстрим держит соединение открытым до начала генерации."
+    },
+    {
+      "id": 18,
+      "type": "table",
+      "title": "p95 ttft_ms по провайдеру",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  provider,\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms,\n  count(*) FILTER (WHERE ttft_ms IS NOT NULL) AS samples\nFROM calls\nWHERE $__timeFilter(ts) AND ttft_ms IS NOT NULL\nGROUP BY provider\nORDER BY p95_ttft_ms DESC NULLS LAST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 19,
+      "type": "row",
+      "title": "Деньги",
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 20,
+      "type": "table",
+      "title": "Расход за период по валютам (не суммировать между валютами)",
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  provider,\n  cost_currency,\n  round(sum(cost_reported) FILTER (WHERE cost_reported IS NOT NULL)::numeric, 4) AS spend,\n  count(*) FILTER (WHERE cost_reported IS NOT NULL) AS priced_calls\nFROM calls\nWHERE $__timeFilter(ts)\nGROUP BY provider, cost_currency\nORDER BY provider, cost_currency",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "description": "cost_currency берётся из конфигурации провайдера (см. deploy/config.example.yaml). Строки НЕ сводятся в одну цифру — роутеры не обязаны отдавать стоимость в одной валюте."
+    },
+    {
+      "id": 21,
+      "type": "table",
+      "title": "Стоимость успешного запроса с известной ценой (cost / успехи с ценой)",
+      "gridPos": {
+        "x": 12,
+        "y": 46,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  provider,\n  cost_currency,\n  count(*) FILTER (WHERE outcome = 'ok') AS success_count,\n  count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL) AS priced_success_count,\n  round(100.0 * count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL)\n    / NULLIF(count(*) FILTER (WHERE outcome = 'ok'), 0), 1) AS cost_coverage_pct,\n  round(\n    (sum(cost_reported) FILTER (WHERE cost_reported IS NOT NULL))::numeric\n    / NULLIF(count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL), 0)\n  , 6) AS cost_per_priced_success\nFROM calls\nWHERE $__timeFilter(ts)\nGROUP BY provider, cost_currency\nORDER BY provider, cost_currency",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "description": "Дешёвый, но часто падающий роутер обходится дороже номинала: числитель — ВЕСЬ учтённый расход за период по всем outcome (упавший, но уже оплаченный вызов тоже стоил денег). Знаменатель — ТОЛЬКО успешные (outcome='ok') запросы с известной ценой (cost_reported IS NOT NULL): успех без сообщённой цены (роутер её не отдаёт, или разбор ответа упёрся в лимит буфера — см. internal/proxy/tap.go) ничего не говорит о собственной стоимости, и его присутствие в знаменателе тянуло цифру к нулю тем сильнее, чем таких успехов больше. cost_coverage_pct — доля успехов, по которым вообще есть цена; читать cost_per_priced_success нужно вместе с ним. Если ни один успех не оценён, cost_per_priced_success — NULL (не 0 — 0 читалось бы как «бесплатно»)."
+    },
+    {
+      "id": 22,
+      "type": "table",
+      "title": "Сводка по неделям (надёжность и расход)",
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  date_trunc('week', ts) AS week,\n  provider,\n  cost_currency,\n  count(*) FILTER (WHERE surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated) AS total,\n  count(*) FILTER (WHERE surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )) AS failures,\n  round(1000.0 * count(*) FILTER (WHERE surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )) / NULLIF(count(*) FILTER (WHERE surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated), 0), 2) AS failures_per_1000,\n  round(sum(cost_reported) FILTER (WHERE cost_reported IS NOT NULL)::numeric, 4) AS spend,\n  count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL) AS priced_success_count,\n  round(100.0 * count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL)\n    / NULLIF(count(*) FILTER (WHERE outcome = 'ok'), 0), 1) AS cost_coverage_pct,\n  round(\n    (sum(cost_reported) FILTER (WHERE cost_reported IS NOT NULL))::numeric\n    / NULLIF(count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL), 0)\n  , 6) AS cost_per_priced_success\nFROM calls\nWHERE $__timeFilter(ts)\nGROUP BY 1, provider, cost_currency\nORDER BY 1 DESC, provider, cost_currency",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "description": "Та же закупочная сводка (9.1), сгруппированная по неделям — показывает деградацию во времени. total/failures/failures_per_1000 ограничены surface IN ('chat','messages'), NOT unparsed AND NOT peek_truncated (раздел 11); spend — по всему трафику, как в Q5/Q6; cost_per_priced_success считается только по успехам с известной ценой (cost_reported IS NOT NULL) — priced_success_count/cost_coverage_pct показывают, какая доля успехов вообще имеет цену; NULL вместо 0, когда таких успехов нет."
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "Сводка по месяцам (надёжность и расход)",
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  date_trunc('month', ts) AS month,\n  provider,\n  cost_currency,\n  count(*) FILTER (WHERE surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated) AS total,\n  count(*) FILTER (WHERE surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )) AS failures,\n  round(1000.0 * count(*) FILTER (WHERE surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )) / NULLIF(count(*) FILTER (WHERE surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated), 0), 2) AS failures_per_1000,\n  round(sum(cost_reported) FILTER (WHERE cost_reported IS NOT NULL)::numeric, 4) AS spend,\n  count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL) AS priced_success_count,\n  round(100.0 * count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL)\n    / NULLIF(count(*) FILTER (WHERE outcome = 'ok'), 0), 1) AS cost_coverage_pct,\n  round(\n    (sum(cost_reported) FILTER (WHERE cost_reported IS NOT NULL))::numeric\n    / NULLIF(count(*) FILTER (WHERE outcome = 'ok' AND cost_reported IS NOT NULL), 0)\n  , 6) AS cost_per_priced_success\nFROM calls\nWHERE $__timeFilter(ts)\nGROUP BY 1, provider, cost_currency\nORDER BY 1 DESC, provider, cost_currency",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "description": "total/failures/failures_per_1000 ограничены surface IN ('chat','messages'), NOT unparsed AND NOT peek_truncated (раздел 11); spend — по всему трафику, как в Q5/Q6; cost_per_priced_success считается только по успехам с известной ценой (cost_reported IS NOT NULL) — priced_success_count/cost_coverage_pct показывают, какая доля успехов вообще имеет цену; NULL вместо 0, когда таких успехов нет."
+    },
+    {
+      "id": 24,
+      "type": "row",
+      "title": "Диагностический вопрос",
+      "gridPos": {
+        "x": 0,
+        "y": 72,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 25,
+      "type": "table",
+      "title": "Наблюдательная сводка по моделям (не контролируемое сравнение)",
+      "gridPos": {
+        "x": 0,
+        "y": 73,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  model,\n  provider,\n  count(*) AS total,\n  round(1000.0 * count(*) FILTER (WHERE (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )) / NULLIF(count(*), 0), 2) AS failures_per_1000,\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS p95_ttft_ms\nFROM calls\nWHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND model <> ''\nGROUP BY model, provider\nORDER BY model, provider",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "description": "Наблюдательная сводка, не контролируемое сравнение. Провайдера выбирает вызывающая сторона: промпты, длины контекста, инструменты, параллелизм и время суток различаются между роутерами на одной и той же модели. Разницу в цифрах нельзя приписывать роутеру — для честного ранжирования нужен активный пробинг (вне v1). Популяция ограничена surface IN ('chat','messages'), NOT unparsed AND NOT peek_truncated — той же наблюдаемой популяцией, что и закупочный Q1: без этого сюда попадали unparsed-строки (сжатый Content-Encoding принудительно даёт outcome='ok') и peek_truncated-строки (ненадёжные model/stream), из-за чего роутер, сжимающий свои ответы, показывал бы нулевые отказы независимо от реального поведения — это переворачивает само сравнение, ради которого существует эта панель. Полезно как сигнал «сходить посмотреть», не как доказательство."
+    },
+    {
+      "id": 26,
+      "type": "row",
+      "title": "Апстримы и ключи",
+      "gridPos": {
+        "x": 0,
+        "y": 82,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 27,
+      "type": "table",
+      "title": "Апстримы внутри провайдера (upstream_provider)",
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  provider,\n  upstream_provider,\n  count(*) AS total,\n  round(1000.0 * count(*) FILTER (WHERE (\n(\n      outcome IN ('upstream_error','timeout','stream_broken')\n  AND coalesce(error_class,'') <> 'bad_request'\n)\nOR (outcome = 'client_abort' AND ttft_ms IS NULL)\n  )) / NULLIF(count(*), 0), 2) AS failures_per_1000\nFROM calls\nWHERE $__timeFilter(ts) AND upstream_provider <> ''\nGROUP BY provider, upstream_provider\nORDER BY provider, total DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "description": "OpenRouter агрегирует несколько апстримов под одной моделью; поле заполняется, только когда роутер его отдаёт."
+    },
+    {
+      "id": 28,
+      "type": "table",
+      "title": "Ключи: объём и последнее использование",
+      "gridPos": {
+        "x": 12,
+        "y": 83,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  k.keyid,\n  k.project,\n  k.note,\n  k.last_used_at,\n  k.revoked_at,\n  k.expires_at,\n  coalesce(c.calls_in_window, 0) AS calls_in_window\nFROM api_keys k\nLEFT JOIN (\n  SELECT keyid, count(*) AS calls_in_window\n  FROM calls\n  WHERE $__timeFilter(ts)\n  GROUP BY keyid\n) c ON c.keyid = k.keyid\nORDER BY k.last_used_at DESC NULLS LAST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 29,
+      "type": "row",
+      "title": "Представительность закупочной метрики",
+      "gridPos": {
+        "x": 0,
+        "y": 92,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 30,
+      "type": "stat",
+      "title": "Доля unparsed среди chat/messages (сжатый ответ не разобран)",
+      "gridPos": {
+        "x": 0,
+        "y": 93,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  CASE WHEN count(*) = 0 THEN 0 ELSE\n    round(100.0 * count(*) FILTER (WHERE unparsed) / count(*), 2)\n  END AS value\nFROM calls\nWHERE $__timeFilter(ts) AND surface IN ('chat','messages')",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "description": "Доля вызовов на chat/messages, чей ответ пришёл с Content-Encoding, который этот прокси не разбирает (см. internal/proxy/handler.go, migrations/004_observability_flags.sql) — эти строки исключены из закупочной популяции (Q1/Q7), потому что их outcome ненадёжен: реально сломанный сжатый стрим сейчас читается как 'ok'."
+    },
+    {
+      "id": 31,
+      "type": "stat",
+      "title": "Доля peek_truncated среди chat/messages (model/stream не определены)",
+      "gridPos": {
+        "x": 8,
+        "y": 93,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "pg-calls"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "pg-calls"
+          },
+          "format": "table",
+          "rawSql": "SELECT\n  CASE WHEN count(*) = 0 THEN 0 ELSE\n    round(100.0 * count(*) FILTER (WHERE peek_truncated) / count(*), 2)\n  END AS value\nFROM calls\nWHERE $__timeFilter(ts) AND surface IN ('chat','messages')",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "description": "Доля вызовов на chat/messages, чей model/stream не удалось определить в пределах окна разбора запроса (internal/proxy/handler.go readAndPeekBody) — исключены из закупочной популяции, потому что неверно определённый stream выбирает не тот способ разбора ответа."
+    }
+  ]
+}

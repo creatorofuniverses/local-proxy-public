@@ -1,0 +1,3 @@
+# Local, secret-bearing files. Copy from the .example counterparts.
+.env
+config.yaml

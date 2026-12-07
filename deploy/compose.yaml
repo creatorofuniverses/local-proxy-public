@@ -1,0 +1,146 @@
+# local-proxy deployment stack: proxy + postgres + grafana.
+#
+# Port binding note (do not "fix" this): the proxy process inside the
+# container binds 0.0.0.0:<listen port from deploy/config.yaml>; the published
+# port's RIGHT side must equal it.
+# That is the container-internal bind address, not a host exposure — it must
+# stay 0.0.0.0 or the process is unreachable through the published port below.
+# The host-side boundary is enforced here, by publishing only to loopback
+# (127.0.0.1:<host>:<same as listen>), not by narrowing the process bind address.
+services:
+  proxy:
+    image: local-proxy:latest
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    env_file:
+      # required: false so `docker compose config` and CI validation don't
+      # need deploy/.env to exist — copy deploy/.env.example to deploy/.env
+      # before actually running the stack, real provider keys live there.
+      - path: .env
+        required: false
+    ports:
+      # Публикуем на обоих стеках: на многих системах `localhost` резолвится
+      # сначала в ::1, и клиент, не умеющий откатываться на IPv4, получит
+      # отказ соединения при живом сервисе.
+      - "127.0.0.1:9099:9099"
+      - "[::1]:9099:9099"
+    volumes:
+      # ,z relabels the bind mount under SELinux (enforcing on Fedora/RHEL
+      # hosts) — without a label the container gets permission denied reading
+      # a host directory labeled user_home_t. Lowercase z applies a SHARED
+      # label because proxy and enricher both mount config.yaml and certs/;
+      # uppercase Z would give each container a private label, and the two
+      # would relabel the files out from under each other.
+      - ./config.yaml:/etc/proxy/config.yaml:ro,z
+      # CA bundles for providers with ca_file (GigaChat: Russian Trusted Root
+      # CA), referenced from config.yaml as /etc/proxy/certs/<file>.pem.
+      - ./certs:/etc/proxy/certs:ro,z
+      - proxy-data:/data
+    tmpfs:
+      - /tmp
+    # Deliberately NOT `condition: service_healthy` (do not "fix" this back):
+    # section 8 of the spec requires the proxy to bind and serve — answering
+    # 503 rather than 401, serving stale-but-cached keys, falling back to the
+    # JSONL event log — through a database outage. Gating the container's
+    # own startup on postgres being healthy would make that behaviour
+    # unreachable in this exact deployment: the proxy would simply never
+    # start while Postgres is down, instead of starting and degrading. A
+    # plain `depends_on` here only orders container creation (start
+    # postgres's container first) without waiting on its healthcheck.
+    depends_on:
+      - postgres
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 256
+    mem_limit: 256m
+    healthcheck:
+      # distroless/static has no shell/curl/wget; this calls the binary's
+      # own `healthcheck` subcommand (cmd/proxy/healthcheck.go, Task 17),
+      # which probes /healthz — liveness only, so this stays healthy through
+      # a database outage; see /readyz for DB reachability.
+      test: ["CMD", "/proxy", "healthcheck", "--addr", "http://127.0.0.1:9099/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  enricher:
+    image: local-proxy:latest
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["enrich", "--config", "/etc/proxy/config.yaml"]
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./config.yaml:/etc/proxy/config.yaml:ro,z
+      # Same config.yaml, so the same ca_file paths must resolve here too.
+      - ./certs:/etc/proxy/certs:ro,z
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 128
+    mem_limit: 128m
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: proxy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-proxy}
+      POSTGRES_DB: proxy
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 256
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proxy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-proxy}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:9999:3000"
+      - "[::1]:9999:3000"
+    volumes:
+      # ,Z (private label: only grafana mounts these) — see the SELinux note on
+      # the proxy service's config.yaml mount above.
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro,Z
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro,Z
+      - grafana-data:/var/lib/grafana
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 256
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  proxy-data:
+    name: local-proxy-data
+  pg-data:
+    name: local-proxy-pg
+  grafana-data:
+    name: local-proxy-grafana

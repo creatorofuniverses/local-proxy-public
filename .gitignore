@@ -1,0 +1,7 @@
+.env
+*.db
+backups/
+/proxy
+dist/
+.worktrees/
+internal/portable/pgembed/archive/

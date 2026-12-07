@@ -1,0 +1,26 @@
+; Разрешает sshd-session подключаться к веб-портам, чтобы работал
+; проброс `ssh -L 9999:127.0.0.1:9999` до Grafana.
+;
+; Зачем это нужно. В Fedora 44 (openssh 10.x) sshd вынесен в отдельный
+; процесс sshd-session с доменом sshd_session_t, а selinux-policy за этим
+; не поспела: у этого домена нет права name_connect почти ни к каким
+; портам. Туннель при этом устанавливается и аутентификация проходит —
+; блокируется только доставка трафика на локальный порт, поэтому симптом
+; выглядит как проблема сети, а не политики.
+;
+; Область действия узкая: только исходящие TCP-подключения sshd-session
+; к портам типа http_port_t. Ни новых портов, ни прав для других домов,
+; ни ослабления SELinux в целом.
+;
+; Порт должен иметь тип http_port_t:
+;   sudo semanage port -a -t http_port_t -p tcp 9999
+; (если порт уже описан в политике — вместо -a использовать -m)
+;
+; Установка:
+;   sudo semodule -i deploy/selinux/local_proxy_ssh.cil
+; Удаление:
+;   sudo semodule -r local_proxy_ssh
+
+(typeattributeset cil_gen_require sshd_session_t)
+(typeattributeset cil_gen_require http_port_t)
+(allow sshd_session_t http_port_t (tcp_socket (name_connect)))

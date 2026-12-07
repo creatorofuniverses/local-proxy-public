@@ -1,0 +1,86 @@
+# Match the container port published in compose.yaml.
+listen: "0.0.0.0:9099"
+database_url: "postgres://proxy:proxy@postgres:5432/proxy?sslmode=disable"
+fallback_path: "/data/events-fallback.jsonl"
+queue_capacity: 10000
+timeouts:
+  connect: 5s
+  response_header: 60s
+  idle: 120s
+providers:
+  - name: openrouter
+    base_url: "https://openrouter.ai"
+    key_env: OPENROUTER_API_KEY
+    cost_currency: credits
+    # For several upstream accounts on one route, replace key_env with
+    # a keys pool. Each project is bound to at most one key; unbound projects
+    # use default_key (defaults to "default"). A label is the permanent
+    # identity of one account — never point an existing label at another
+    # account. A key with no projects other than default_key is lookup-only.
+    #
+    # default_key: default
+    # keys:
+    #   - label: default
+    #     key_env: OPENROUTER_API_KEY
+    #   - label: demo
+    #     key_env: OPENROUTER_DEMO_API_KEY
+    #     projects: [demo]
+  - name: routerai
+    base_url: "https://routerai.ru"
+    key_env: ROUTERAI_API_KEY
+    cost_currency: rub
+  - name: polzaai
+    base_url: "https://polza.ai"
+    key_env: POLZAAI_API_KEY
+    cost_currency: rub
+  - name: provod
+    base_url: "https://api.provod.ai"
+    key_env: PROVOD_API_KEY
+    cost_currency: rub
+  - name: alltokens
+    base_url: "https://api.alltokens.ru"
+    key_env: ALLTOKENS_API_KEY
+    cost_currency: rub
+  - name: dslab
+    base_url: "https://api.dslab.tech"
+    key_env: DSLAB_API_KEY
+    cost_currency: rub
+  - name: deepseek
+    base_url: "https://api.deepseek.com"
+    key_env: DEEPSEEK_API_KEY
+    cost_currency: usd
+  # A provider that takes no credential (local Ollama, vLLM, an internal
+  # gateway): `auth: none` instead of key_env. The caller's virtual key is
+  # still stripped; nothing is sent in its place. Not route-enriched.
+  # Use a host reachable from the proxy; this address is for native runs.
+  # - name: ollama
+  #   base_url: "http://127.0.0.1:11434"
+  #   auth: none
+  # GigaChat (Sber): the key is an authorization key that the proxy exchanges
+  # for a 30-minute OAuth token and refreshes ahead of expiry. Clients send
+  # only their virtual key. The Russian Trusted Root CA is not in public trust
+  # stores: put its PEM in deploy/certs/ (mounted at /etc/proxy/certs).
+  # - name: gigachat
+  #   base_url: https://gigachat.devices.sberbank.ru/api/v1
+  #   cost_currency: rub
+  #   auth: gigachat
+  #   ca_file: /etc/proxy/certs/russian_trusted_root_ca.pem
+  #   gigachat:
+  #     scope: GIGACHAT_API_PERS                              # required
+  #     token_url: https://ngw.devices.sberbank.ru:9443/api/v2/oauth  # default
+  #   keys:
+  #     - label: default
+  #       key_env: GIGACHAT_AUTH_KEY
+  #     - label: corp
+  #       key_env: GIGACHAT_CORP_AUTH_KEY
+  #       scope: GIGACHAT_API_CORP        # optional per-key override
+  #       projects: [billing]
+
+# Optional caps for a (project, provider) pair, shared by the project's keys.
+# budgets:
+#   - project: demo                   # required; project of the virtual key
+#     provider: openrouter            # required; name in providers
+#     limit: 50                       # required; positive, in cost_currency
+#     period: total                   # default: total; month and day use UTC
+#     since: "2026-12-01"             # total only; defaults to all stored history
+#     mode: enforce                   # default: enforce; warn forwards requests

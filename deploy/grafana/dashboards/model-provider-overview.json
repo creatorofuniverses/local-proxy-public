@@ -1,0 +1,472 @@
+{
+  "id": null,
+  "uid": "local-proxy-model-provider-overview",
+  "title": "local-proxy: модели и провайдеры",
+  "description": "Операционный обзор по моделям, роутерам (provider) и реальным бэкендам внутри роутера (upstream_provider). Сначала показывает качество данных, затем отказы и задержки. Выбор именованного upstream делает все панели условными на успешной post-response attribution и исключает неатрибутированные отказы; для оценки роутера или модели оставляйте upstream=All. Старые дашборды надёжности и разведки остаются отдельными.",
+  "tags": ["local-proxy", "models", "providers", "operations"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {"from": "now-7d", "to": "now"},
+  "templating": {
+    "list": [
+      {
+        "name": "provider",
+        "label": "Роутер",
+        "type": "query",
+        "datasource": {"type": "postgres", "uid": "pg-calls"},
+        "query": "SELECT DISTINCT provider FROM calls ORDER BY 1",
+        "definition": "SELECT DISTINCT provider FROM calls ORDER BY 1",
+        "multi": true,
+        "includeAll": true,
+        "current": {"text": "All", "value": "$__all"},
+        "refresh": 1,
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "model",
+        "label": "Модель",
+        "type": "query",
+        "datasource": {"type": "postgres", "uid": "pg-calls"},
+        "query": "SELECT DISTINCT CASE WHEN model = '' THEN 'не определена' ELSE model END AS model FROM calls WHERE surface IN ('chat','messages') ORDER BY 1",
+        "definition": "SELECT DISTINCT CASE WHEN model = '' THEN 'не определена' ELSE model END AS model FROM calls WHERE surface IN ('chat','messages') ORDER BY 1",
+        "multi": true,
+        "includeAll": true,
+        "current": {"text": "All", "value": "$__all"},
+        "refresh": 1,
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "upstream",
+        "label": "Реальный upstream",
+        "type": "query",
+        "datasource": {"type": "postgres", "uid": "pg-calls"},
+        "query": "SELECT DISTINCT CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END AS upstream FROM calls ORDER BY 1",
+        "definition": "SELECT DISTINCT CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END AS upstream FROM calls ORDER BY 1",
+        "multi": true,
+        "includeAll": true,
+        "current": {"text": "All", "value": "$__all"},
+        "refresh": 1,
+        "sort": 1,
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": {"list": []},
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Качество данных",
+      "gridPos": {"x": 0, "y": 0, "w": 24, "h": 1},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Запросов chat/messages",
+      "description": "Все вызовы поддерживаемых поверхностей за выбранный период и по выбранным фильтрам. Это полный объём, а не знаменатель метрики надёжности.",
+      "gridPos": {"x": 0, "y": 1, "w": 4, "h": 5},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT count(*) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring})"}],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}]}}, "overrides": []},
+      "options": {"reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "orientation": "auto", "textMode": "auto", "colorMode": "value", "graphMode": "area", "justifyMode": "auto"}
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Пригодно для надёжности",
+      "description": "Доля chat/messages, которая входит в расчёт отказов: ответ разобран и model/stream определены уверенно. При 3% вывод об отказах описывает только эти 3%, а не весь трафик.",
+      "gridPos": {"x": 4, "y": 1, "w": 5, "h": 5},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT coalesce(round(100.0 * count(*) FILTER (WHERE NOT unparsed AND NOT peek_truncated) / NULLIF(count(*), 0), 1), 0) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring})"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "decimals": 1, "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 50}, {"color": "green", "value": 90}]}}, "overrides": []},
+      "options": {"reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "orientation": "auto", "textMode": "auto", "colorMode": "background", "graphMode": "none", "justifyMode": "auto"}
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Unparsed chat/messages",
+      "description": "Доля ответов chat/messages, которые прокси передал клиенту, но не смог разобрать. Обычно это Content-Encoding; для stream также возможен слишком большой фрагмент без SSE-разделителя. Строки сохранены, но outcome/TTFT/токены/стоимость нельзя считать полным наблюдением.",
+      "gridPos": {"x": 9, "y": 1, "w": 5, "h": 5},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT coalesce(round(100.0 * count(*) FILTER (WHERE unparsed) / NULLIF(count(*), 0), 1), 0) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring})"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "decimals": 1, "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 5}, {"color": "red", "value": 20}]}}, "overrides": []},
+      "options": {"reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "orientation": "auto", "textMode": "auto", "colorMode": "background", "graphMode": "none", "justifyMode": "auto"}
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Model/stream не определены",
+      "description": "Доля peek_truncated: окно чтения запроса закончилось до уверенного определения model и stream. Такие строки исключаются из сравнений надёжности по модели.",
+      "gridPos": {"x": 14, "y": 1, "w": 5, "h": 5},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT coalesce(round(100.0 * count(*) FILTER (WHERE peek_truncated) / NULLIF(count(*), 0), 1), 0) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring})"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "decimals": 1, "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}, {"color": "red", "value": 5}]}}, "overrides": []},
+      "options": {"reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "orientation": "auto", "textMode": "auto", "colorMode": "background", "graphMode": "none", "justifyMode": "auto"}
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Покрытие TTFT у stream",
+      "description": "Доля наблюдаемых streaming-вызовов с измеренным временем до первого полезного токена. Всегда сверяйте её перед сравнением p95 TTFT.",
+      "gridPos": {"x": 19, "y": 1, "w": 5, "h": 5},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT round(100.0 * count(ttft_ms) FILTER (WHERE NOT unparsed AND NOT peek_truncated) / NULLIF(count(*) FILTER (WHERE stream AND NOT unparsed AND NOT peek_truncated), 0), 1) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring})"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "decimals": 1, "noValue": "нет stream", "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 50}, {"color": "green", "value": 90}]}}, "overrides": []},
+      "options": {"reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "orientation": "auto", "textMode": "auto", "colorMode": "value", "graphMode": "area", "justifyMode": "auto"}
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Трафик по роутерам",
+      "description": "Число chat/messages во времени. Помогает отличить реальную деградацию от изменения объёма или состава трафика.",
+      "gridPos": {"x": 0, "y": 6, "w": 12, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, provider AS metric, count(*) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"drawStyle": "bars", "lineWidth": 1, "fillOpacity": 35, "stacking": {"mode": "normal", "group": "traffic"}}, "color": {"mode": "palette-classic"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Unparsed по провайдеру и модели",
+      "description": "Где именно возникает слепая зона. Высокая доля на одном роутере обычно указывает на Content-Encoding; n рядом в имени серии не спрятан в проценте.",
+      "gridPos": {"x": 12, "y": 6, "w": 12, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END || ' (n=' || count(*) || ')' AS metric, round(100.0 * count(*) FILTER (WHERE unparsed) / NULLIF(count(*), 0), 1) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY value DESC NULLS LAST"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "decimals": 1, "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 5}, {"color": "red", "value": 20}]}}, "overrides": []},
+      "options": {"orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true, "minVizWidth": 8, "minVizHeight": 18, "reduceOptions": {"values": true, "calcs": ["lastNotNull"], "fields": ""}}
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "Отказы — наблюдательная сводка по моделям",
+      "gridPos": {"x": 0, "y": 14, "w": 24, "h": 1},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "bargauge",
+      "title": "Наблюдательная: отказов на 1000 — provider × model",
+      "description": "Это не контролируемое сравнение: роутеры получают разные промпты, нагрузку и время суток. В знаменатель входят только наблюдаемые chat/messages; bad_request исключён, auth и rate_limit считаются отказами. n показан в подписи — малые выборки не сравнивайте как рейтинг.",
+      "gridPos": {"x": 0, "y": 15, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END || ' (n=' || count(*) || ')' AS metric, round(1000.0 * count(*) FILTER (WHERE ((outcome IN ('upstream_error','timeout','stream_broken') AND coalesce(error_class,'') <> 'bad_request') OR (outcome = 'client_abort' AND ttft_ms IS NULL))) / NULLIF(count(*), 0), 2) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY value DESC NULLS LAST"}],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 2, "min": 0, "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 10}, {"color": "red", "value": 50}]}}, "overrides": []},
+      "options": {"orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true, "minVizWidth": 8, "minVizHeight": 18, "reduceOptions": {"values": true, "calcs": ["lastNotNull"], "fields": ""}}
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Наблюдательная: отказы на 1000 во времени — provider × model",
+      "description": "Это не контролируемое сравнение: состав запросов и нагрузка у линий различаются. График показывает динамику сигнала; используйте фильтр модели, если линий слишком много. Провалы без трафика не дорисовываются нулями.",
+      "gridPos": {"x": 12, "y": 15, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END AS metric, round(1000.0 * count(*) FILTER (WHERE ((outcome IN ('upstream_error','timeout','stream_broken') AND coalesce(error_class,'') <> 'bad_request') OR (outcome = 'client_abort' AND ttft_ms IS NULL))) / NULLIF(count(*), 0), 2) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 2, "min": 0, "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 2, "fillOpacity": 12, "showPoints": "never", "spanNulls": false}, "color": {"mode": "palette-classic"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Состав отказов во времени",
+      "description": "Абсолютное число наблюдаемых отказов по причине. Позволяет понять, вырос общий failure rate из-за лимитов, таймаутов, соединений, ключа auth или оборванных стримов.",
+      "gridPos": {"x": 0, "y": 24, "w": 24, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, CASE WHEN outcome = 'stream_broken' THEN 'stream_broken' WHEN outcome = 'client_abort' AND ttft_ms IS NULL THEN 'client_abort до TTFT' ELSE coalesce(nullif(error_class,''), outcome) END AS metric, count(*) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) AND ((outcome IN ('upstream_error','timeout','stream_broken') AND coalesce(error_class,'') <> 'bad_request') OR (outcome = 'client_abort' AND ttft_ms IS NULL)) GROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"drawStyle": "bars", "lineWidth": 1, "fillOpacity": 55, "stacking": {"mode": "normal", "group": "failures"}}, "color": {"mode": "palette-classic"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Наблюдательная таблица отказов по моделям и провайдерам",
+      "description": "Это не контролируемое сравнение: строки могут описывать разный профиль нагрузки. failures_per_1000 использует канонический предикат; остальные столбцы показывают, чем он набран. n — фактический знаменатель после исключения ненаблюдаемых строк.",
+      "gridPos": {"x": 0, "y": 32, "w": 24, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider, CASE WHEN model = '' THEN 'не определена' ELSE model END AS model, count(*) AS n, count(*) FILTER (WHERE ((outcome IN ('upstream_error','timeout','stream_broken') AND coalesce(error_class,'') <> 'bad_request') OR (outcome = 'client_abort' AND ttft_ms IS NULL))) AS failures, round(1000.0 * count(*) FILTER (WHERE ((outcome IN ('upstream_error','timeout','stream_broken') AND coalesce(error_class,'') <> 'bad_request') OR (outcome = 'client_abort' AND ttft_ms IS NULL))) / NULLIF(count(*), 0), 2) AS failures_per_1000, count(*) FILTER (WHERE error_class = 'rate_limit') AS rate_limit, count(*) FILTER (WHERE error_class IN ('auth','token_auth')) AS auth, count(*) FILTER (WHERE error_class = 'token') AS token, count(*) FILTER (WHERE error_class = 'timeout') AS timeout, count(*) FILTER (WHERE error_class = 'connection') AS connection, count(*) FILTER (WHERE error_class = 'server_error') AS server_error, count(*) FILTER (WHERE outcome = 'stream_broken') AS stream_broken FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY failures_per_1000 DESC NULLS LAST, n DESC"}],
+      "fieldConfig": {
+        "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "failures_per_1000"},
+            "properties": [
+              {"id": "custom.cellOptions", "value": {"type": "color-background"}},
+              {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 10}, {"color": "red", "value": 50}]}}
+            ]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm", "footer": {"show": false, "reducer": ["sum"], "countRows": false, "fields": ""}, "sortBy": [{"displayName": "failures_per_1000", "desc": true}]}
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Задержки — наблюдательная сводка по моделям",
+      "gridPos": {"x": 0, "y": 40, "w": 24, "h": 1},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "bargauge",
+      "title": "Наблюдательная: p95 TTFT — provider × model",
+      "description": "Это не контролируемое сравнение: промпты, параллелизм и время суток различаются. Показано время до первого полезного токена у streaming-вызовов; в подписи есть число TTFT-измерений, а unparsed не создаёт ложный ноль.",
+      "gridPos": {"x": 0, "y": 41, "w": 12, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END || ' (n=' || count(ttft_ms) || ')' AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND ttft_ms IS NOT NULL AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY value DESC NULLS LAST"}],
+      "fieldConfig": {"defaults": {"unit": "ms", "decimals": 0, "min": 0, "color": {"mode": "continuous-GrYlRd"}}, "overrides": []},
+      "options": {"orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true, "minVizWidth": 8, "minVizHeight": 18, "reduceOptions": {"values": true, "calcs": ["lastNotNull"], "fields": ""}}
+    },
+    {
+      "id": 16,
+      "type": "bargauge",
+      "title": "Наблюдательная: p95 полного времени — provider × model",
+      "description": "Это не контролируемое сравнение: длина и сложность запросов различаются. total_ms измеряется транспортом и остаётся достоверным даже при unparsed; строки с неуверенно определённой моделью исключены.",
+      "gridPos": {"x": 12, "y": 41, "w": 12, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END || ' (n=' || count(*) || ')' AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY value DESC NULLS LAST"}],
+      "fieldConfig": {"defaults": {"unit": "ms", "decimals": 0, "min": 0, "color": {"mode": "continuous-GrYlRd"}}, "overrides": []},
+      "options": {"orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true, "minVizWidth": 8, "minVizHeight": 18, "reduceOptions": {"values": true, "calcs": ["lastNotNull"], "fields": ""}}
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Наблюдательная: p95 TTFT во времени — provider × model",
+      "description": "Это не контролируемое сравнение: линии могут иметь разный профиль нагрузки. График показывает момент деградации времени до первого токена; для читаемости сузьте фильтр до нескольких моделей. Пропуски означают отсутствие TTFT samples.",
+      "gridPos": {"x": 0, "y": 49, "w": 12, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND ttft_ms IS NOT NULL AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "ms", "min": 0, "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "spanNulls": false}, "color": {"mode": "palette-classic"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Наблюдательная: p95 полного времени во времени — provider × model",
+      "description": "Это не контролируемое сравнение: линии могут иметь разные запросы и нагрузку. Сравнивайте с TTFT: рост total без роста TTFT чаще указывает на более длинную или медленную генерацию, а не очередь до первого токена.",
+      "gridPos": {"x": 12, "y": 49, "w": 12, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END AS metric, percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "ms", "min": 0, "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never", "spanNulls": false}, "color": {"mode": "palette-classic"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 19,
+      "type": "table",
+      "title": "Наблюдательная таблица задержек и покрытия выборки",
+      "description": "Это не контролируемое сравнение: строки могут иметь разные длины и сложность запросов. n_total и total_ms охватывают также unparsed, потому что транспортное полное время достоверно; n_stream/n_ttft и TTFT используют только наблюдаемые ответы. При выбранном именованном upstream таблица условна на успешной attribution. Перцентили при n<20 считайте ориентиром.",
+      "gridPos": {"x": 0, "y": 57, "w": 24, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider, CASE WHEN model = '' THEN 'не определена' ELSE model END AS model, count(*) AS n_total, count(*) FILTER (WHERE stream AND NOT unparsed) AS n_stream, count(ttft_ms) FILTER (WHERE NOT unparsed) AS n_ttft, round(100.0 * count(ttft_ms) FILTER (WHERE NOT unparsed) / NULLIF(count(*) FILTER (WHERE stream AND NOT unparsed), 0), 1) AS ttft_coverage_pct, percentile_cont(0.5) WITHIN GROUP (ORDER BY ttft_ms) FILTER (WHERE NOT unparsed) AS p50_ttft_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) FILTER (WHERE NOT unparsed) AS p95_ttft_ms, percentile_cont(0.99) WITHIN GROUP (ORDER BY ttft_ms) FILTER (WHERE NOT unparsed) AS p99_ttft_ms, percentile_cont(0.5) WITHIN GROUP (ORDER BY total_ms) AS p50_total_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS p95_total_ms, percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms) AS p99_total_ms FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY p95_ttft_ms DESC NULLS LAST, n_total DESC"}],
+      "fieldConfig": {
+        "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}},
+        "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "/.*_ms$/"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 0}]},
+          {
+            "matcher": {"id": "byName", "options": "ttft_coverage_pct"},
+            "properties": [
+              {"id": "unit", "value": "percent"},
+              {"id": "decimals", "value": 1},
+              {"id": "custom.cellOptions", "value": {"type": "color-background"}},
+              {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 50}, {"color": "green", "value": 90}]}}
+            ]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm", "footer": {"show": false, "reducer": ["sum"], "countRows": false, "fields": ""}, "sortBy": [{"displayName": "p95_ttft_ms", "desc": true}]}
+    },
+    {
+      "id": 26,
+      "type": "row",
+      "title": "Распределение полного времени ответа total_ms",
+      "gridPos": {"x": 0, "y": 66, "w": 24, "h": 1},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 27,
+      "type": "barchart",
+      "title": "Наблюдательная: перцентили total_ms — provider × model",
+      "description": "Профиль распределения от медианы до тяжёлого хвоста. Если p50 близки, а p95/p99 расходятся, типичная скорость одинакова, но один маршрут заметно чаще даёт долгие ответы. Это не контролируемое сравнение: запросы и нагрузка у пар различаются; n указан в подписи.",
+      "gridPos": {"x": 0, "y": 67, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END || ' (n=' || count(*) || ')' AS series, round(percentile_cont(0.50) WITHIN GROUP (ORDER BY total_ms)) AS p50_ms, round(percentile_cont(0.75) WITHIN GROUP (ORDER BY total_ms)) AS p75_ms, round(percentile_cont(0.90) WITHIN GROUP (ORDER BY total_ms)) AS p90_ms, round(percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms)) AS p95_ms, round(percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms)) AS p99_ms FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY provider, model"}],
+      "fieldConfig": {"defaults": {"unit": "ms", "decimals": 0, "min": 0, "color": {"mode": "palette-classic"}, "custom": {"axisPlacement": "auto", "axisColorMode": "text", "axisCenteredZero": false, "scaleDistribution": {"type": "linear"}, "fillOpacity": 85, "gradientMode": "none", "lineWidth": 1, "hideFrom": {"tooltip": false, "viz": false, "legend": false}}}, "overrides": []},
+      "options": {"orientation": "horizontal", "stacking": "none", "showValue": "auto", "groupWidth": 0.75, "barWidth": 0.85, "barRadius": 0, "fullHighlight": false, "legend": {"displayMode": "list", "placement": "bottom", "calcs": []}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 28,
+      "type": "barchart",
+      "title": "Наблюдательная: доля запросов по диапазонам total_ms",
+      "description": "Каждая полоса — 100% вызовов пары provider × model, разбитые по времени ответа. Видно не только среднее, а практический профиль: сколько ответов укладывается в 2/5/10 секунд и сколько уходит в хвост 30–60+ секунд. Это не контролируемое сравнение; n указан в подписи.",
+      "gridPos": {"x": 12, "y": 67, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END || ' (n=' || count(*) || ')' AS series, 100.0 * count(*) FILTER (WHERE total_ms < 2000) / NULLIF(count(*), 0) AS lt_2s_pct, 100.0 * count(*) FILTER (WHERE total_ms >= 2000 AND total_ms < 5000) / NULLIF(count(*), 0) AS \"2_5s_pct\", 100.0 * count(*) FILTER (WHERE total_ms >= 5000 AND total_ms < 10000) / NULLIF(count(*), 0) AS \"5_10s_pct\", 100.0 * count(*) FILTER (WHERE total_ms >= 10000 AND total_ms < 30000) / NULLIF(count(*), 0) AS \"10_30s_pct\", 100.0 * count(*) FILTER (WHERE total_ms >= 30000 AND total_ms < 60000) / NULLIF(count(*), 0) AS \"30_60s_pct\", 100.0 * count(*) FILTER (WHERE total_ms >= 60000) / NULLIF(count(*), 0) AS ge_60s_pct FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY provider, model"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "decimals": 1, "min": 0, "max": 100, "color": {"mode": "palette-classic"}, "custom": {"axisPlacement": "auto", "axisColorMode": "text", "axisCenteredZero": false, "scaleDistribution": {"type": "linear"}, "fillOpacity": 90, "gradientMode": "none", "lineWidth": 1, "hideFrom": {"tooltip": false, "viz": false, "legend": false}}}, "overrides": []},
+      "options": {"orientation": "horizontal", "stacking": "normal", "showValue": "auto", "groupWidth": 0.8, "barWidth": 0.9, "barRadius": 0, "fullHighlight": false, "legend": {"displayMode": "list", "placement": "bottom", "calcs": []}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 29,
+      "type": "histogram",
+      "title": "Наблюдательная: total_ms без верхнего 1% — модель: $model",
+      "description": "Реальная форма распределения total_ms для одной модели; цвет разделяет роутеры, а легенда показывает исходный n. Это не контролируемое сравнение: запросы и нагрузка различаются. Панель повторяется для выбранных моделей, сохраняет ceil(99%) даже для малых n и передаёт Grafana не больше 10 000 детерминированно выбранных точек на роутер. Верхний 1% исключён только здесь, чтобы выбросы не сжимали основную массу; p99 остаётся выше.",
+      "gridPos": {"x": 0, "y": 76, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "WITH selected AS (SELECT id, provider, total_ms, count(*) OVER (PARTITION BY provider) AS original_n, row_number() OVER (PARTITION BY provider ORDER BY total_ms, id) AS latency_rank FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND model = CASE WHEN ${model:sqlstring} = 'не определена' THEN '' ELSE ${model:sqlstring} END AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring})), central AS (SELECT * FROM selected WHERE latency_rank <= ceil(0.99 * original_n)), sampled AS (SELECT *, row_number() OVER (PARTITION BY provider ORDER BY md5(id::text)) AS sample_rank FROM central) SELECT total_ms AS value, provider || ' (n=' || original_n || ', показано=' || least(ceil(0.99 * original_n)::bigint, 10000) || ')' AS provider FROM sampled WHERE sample_rank <= 10000 ORDER BY provider, total_ms"}],
+      "transformations": [{"id": "partitionByValues", "options": {"fields": ["provider"], "keepFields": false, "naming": {"asLabels": true}}}],
+      "fieldConfig": {"defaults": {"unit": "ms", "color": {"mode": "palette-classic"}}, "overrides": []},
+      "options": {"legend": {"showLegend": true}, "bucketOffset": 0},
+      "repeat": "model",
+      "repeatDirection": "h",
+      "maxPerRow": 2
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Reasoning и соблюдение маршрута",
+      "gridPos": {"x": 0, "y": 85, "w": 24, "h": 1},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 31,
+      "type": "barchart",
+      "title": "Наблюдательная: total_ms — provider × model × reasoning effort",
+      "description": "Перцентили полного времени ответа для реально запрошенного reasoning.effort; NULL показан как «не запрошен». total_ms остаётся измеримым даже у unparsed-ответов, поэтому они намеренно включены. Это не контролируемое сравнение: промпты, max_tokens и нагрузка различаются; всегда смотрите n.",
+      "gridPos": {"x": 0, "y": 86, "w": 14, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider || ' / ' || COALESCE(NULLIF(requested_model_base,''), model) || ' / reasoning=' || COALESCE(NULLIF(requested_reasoning_effort,''), 'не запрошен') || ' (n=' || count(*) || ')' AS series, percentile_cont(0.50) WITHIN GROUP (ORDER BY total_ms) AS p50_ms, percentile_cont(0.75) WITHIN GROUP (ORDER BY total_ms) AS p75_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS p95_ms, percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms) AS p99_ms FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND request_metadata_version = 1 AND request_metadata_complete IS TRUE AND provider IN (${provider:sqlstring}) AND COALESCE(NULLIF(requested_model_base,''), model) IN (${model:sqlstring}) GROUP BY provider, COALESCE(NULLIF(requested_model_base,''), model), COALESCE(NULLIF(requested_reasoning_effort,''), 'не запрошен') ORDER BY provider, COALESCE(NULLIF(requested_model_base,''), model), COALESCE(NULLIF(requested_reasoning_effort,''), 'не запрошен')"}],
+      "fieldConfig": {"defaults": {"unit": "ms", "decimals": 0, "min": 0, "color": {"mode": "palette-classic"}, "custom": {"axisPlacement": "auto", "axisColorMode": "text", "axisCenteredZero": false, "scaleDistribution": {"type": "linear"}, "fillOpacity": 85, "gradientMode": "none", "lineWidth": 1, "hideFrom": {"tooltip": false, "viz": false, "legend": false}}}, "overrides": []},
+      "options": {"orientation": "horizontal", "stacking": "none", "showValue": "auto", "groupWidth": 0.75, "barWidth": 0.85, "barRadius": 0, "fullHighlight": false, "legend": {"displayMode": "list", "placement": "bottom", "calcs": []}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 32,
+      "type": "table",
+      "title": "Наблюдательная: Reasoning — задержка, max_tokens и покрытие usage",
+      "description": "Подробная таблица по provider × model × запрошенному reasoning.effort. Сопоставляет total_ms с лимитом max_tokens и отдельно показывает, для какой доли ответов роутер вообще сообщил reasoning_tokens. reasoning_share_pct считается только по строкам, где известны и reasoning_tokens, и completion_tokens. Это не контролируемое сравнение; проверяйте n и покрытия.",
+      "gridPos": {"x": 14, "y": 86, "w": 10, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider, COALESCE(NULLIF(requested_model_base,''), model) AS model, COALESCE(NULLIF(requested_reasoning_effort,''), 'не запрошен') AS requested_reasoning_effort, count(*) AS n, percentile_cont(0.50) WITHIN GROUP (ORDER BY total_ms) AS p50_total_ms, percentile_cont(0.75) WITHIN GROUP (ORDER BY total_ms) AS p75_total_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) AS p95_total_ms, percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms) AS p99_total_ms, count(requested_max_tokens) AS n_max_tokens, percentile_cont(0.50) WITHIN GROUP (ORDER BY requested_max_tokens) AS p50_max_tokens, percentile_cont(0.95) WITHIN GROUP (ORDER BY requested_max_tokens) AS p95_max_tokens, count(reasoning_tokens) AS n_reasoning_tokens, 100.0 * count(reasoning_tokens) / NULLIF(count(*), 0) AS reasoning_token_coverage_pct, 100.0 * sum(reasoning_tokens) FILTER (WHERE reasoning_tokens IS NOT NULL AND completion_tokens IS NOT NULL) / NULLIF(sum(completion_tokens) FILTER (WHERE reasoning_tokens IS NOT NULL AND completion_tokens IS NOT NULL), 0) AS reasoning_share_pct FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND request_metadata_version = 1 AND request_metadata_complete IS TRUE AND provider IN (${provider:sqlstring}) AND COALESCE(NULLIF(requested_model_base,''), model) IN (${model:sqlstring}) GROUP BY provider, COALESCE(NULLIF(requested_model_base,''), model), COALESCE(NULLIF(requested_reasoning_effort,''), 'не запрошен') ORDER BY n DESC"}],
+      "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}}, "overrides": [{"matcher": {"id": "byRegexp", "options": "/.*_pct$/"}, "properties": [{"id": "unit", "value": "percent"}, {"id": "decimals", "value": 1}]}, {"matcher": {"id": "byRegexp", "options": "/.*_ms$/"}, "properties": [{"id": "unit", "value": "ms"}, {"id": "decimals", "value": 0}]}]},
+      "options": {"showHeader": true, "cellHeight": "sm", "footer": {"show": false, "reducer": ["sum"], "countRows": false, "fields": ""}, "sortBy": [{"displayName": "n", "desc": true}]}
+    },
+    {
+      "id": 33,
+      "type": "barchart",
+      "title": "Соблюдение строгого provider pin",
+      "description": "100%-полоса для каждого router/model: exact_match, provider_family_match, mismatch, request_failed и unverifiable. Completed lookup приоритетнее буквального ответа; Polza provider=openrouter не считается конечным маршрутом. provider_family_match подтверждает только семейство, но не суффикс маршрута вроде /fp8. Панель намеренно игнорирует фильтр «Сообщённый upstream».",
+      "gridPos": {"x": 0, "y": 95, "w": 10, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "WITH facts AS (SELECT c.ts, c.provider, COALESCE(NULLIF(c.requested_model_base,''), c.model) AS requested_model, c.requested_reasoning_effort, c.requested_provider_only, c.requested_provider_allow_fallbacks, c.requested_model_provider, c.requested_model_allow_fallbacks, c.outcome, c.unparsed, c.peek_truncated, c.upstream_provider AS response_provider, c.response_model, e.resolved_upstream_provider AS lookup_provider, ((cardinality(c.requested_provider_only) > 0) IS TRUE) AS body_strict, ((NULLIF(btrim(c.requested_model_provider), '') IS NOT NULL AND c.requested_model_allow_fallbacks IS FALSE) IS TRUE) AS suffix_strict, CASE WHEN c.outcome = 'ok' AND e.status = 'complete' AND NULLIF(btrim(e.resolved_upstream_provider), '') IS NOT NULL THEN e.resolved_upstream_provider WHEN c.outcome = 'ok' AND NOT c.unparsed AND NOT c.peek_truncated AND NULLIF(btrim(c.upstream_provider), '') IS NOT NULL AND NOT (c.provider = 'polzaai' AND lower(btrim(c.upstream_provider)) = 'openrouter') THEN c.upstream_provider ELSE '' END AS provider_evidence, CASE WHEN c.outcome = 'ok' AND e.status = 'complete' AND NULLIF(btrim(e.resolved_upstream_provider), '') IS NOT NULL THEN 'lookup' WHEN c.outcome = 'ok' AND NOT c.unparsed AND NOT c.peek_truncated AND NULLIF(btrim(c.upstream_provider), '') IS NOT NULL AND NOT (c.provider = 'polzaai' AND lower(btrim(c.upstream_provider)) = 'openrouter') THEN 'response' ELSE 'none' END AS provider_evidence_source FROM calls c LEFT JOIN call_route_enrichments e ON c.id=e.call_id AND c.ts=e.call_ts WHERE $__timeFilter(c.ts) AND c.surface IN ('chat','messages') AND c.request_metadata_version = 1 AND c.request_metadata_complete IS TRUE AND c.provider IN (${provider:sqlstring}) AND COALESCE(NULLIF(c.requested_model_base,''), c.model) IN (${model:sqlstring})), matched AS (SELECT *, (NOT body_strict OR EXISTS (SELECT 1 FROM unnest(requested_provider_only) AS pinned(provider_name) WHERE lower(btrim(provider_name)) = lower(btrim(provider_evidence)))) AS body_exact, (NOT body_strict OR EXISTS (SELECT 1 FROM unnest(requested_provider_only) AS pinned(provider_name) WHERE regexp_replace(lower(split_part(btrim(provider_name), '/', 1)), '[^a-z0-9]', '', 'g') = regexp_replace(lower(split_part(btrim(provider_evidence), '/', 1)), '[^a-z0-9]', '', 'g'))) AS body_family, (NOT suffix_strict OR lower(btrim(requested_model_provider)) = lower(btrim(provider_evidence))) AS suffix_exact, (NOT suffix_strict OR regexp_replace(lower(split_part(btrim(requested_model_provider), '/', 1)), '[^a-z0-9]', '', 'g') = regexp_replace(lower(split_part(btrim(provider_evidence), '/', 1)), '[^a-z0-9]', '', 'g')) AS suffix_family FROM facts), classified AS (SELECT *, CASE WHEN NOT body_strict AND NOT suffix_strict THEN CASE WHEN NULLIF(btrim(requested_model_provider), '') IS NOT NULL THEN 'preference_only' ELSE 'not_requested' END WHEN outcome <> 'ok' THEN 'request_failed' WHEN provider_evidence_source = 'none' THEN 'unverifiable' WHEN NOT body_family OR NOT suffix_family THEN 'mismatch' WHEN body_exact AND suffix_exact THEN 'exact_match' ELSE 'provider_family_match' END AS pin_status FROM matched) SELECT provider || ' / ' || requested_model || ' (n=' || count(*) || ')' AS series, 100.0 * count(*) FILTER (WHERE pin_status = 'exact_match') / NULLIF(count(*), 0) AS exact_match_pct, 100.0 * count(*) FILTER (WHERE pin_status = 'provider_family_match') / NULLIF(count(*), 0) AS provider_family_match_pct, 100.0 * count(*) FILTER (WHERE pin_status = 'mismatch') / NULLIF(count(*), 0) AS mismatch_pct, 100.0 * count(*) FILTER (WHERE pin_status = 'request_failed') / NULLIF(count(*), 0) AS request_failed_pct, 100.0 * count(*) FILTER (WHERE pin_status = 'unverifiable') / NULLIF(count(*), 0) AS unverifiable_pct FROM classified WHERE pin_status IN ('exact_match','provider_family_match','mismatch','request_failed','unverifiable') GROUP BY provider, requested_model ORDER BY provider, requested_model"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "decimals": 1, "min": 0, "max": 100, "color": {"mode": "palette-classic"}, "custom": {"axisPlacement": "auto", "axisColorMode": "text", "axisCenteredZero": false, "scaleDistribution": {"type": "linear"}, "fillOpacity": 90, "gradientMode": "none", "lineWidth": 1, "hideFrom": {"tooltip": false, "viz": false, "legend": false}}}, "overrides": []},
+      "options": {"orientation": "horizontal", "stacking": "normal", "showValue": "auto", "groupWidth": 0.8, "barWidth": 0.9, "barRadius": 0, "fullHighlight": false, "legend": {"displayMode": "list", "placement": "bottom", "calcs": []}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 34,
+      "type": "table",
+      "title": "Последние mismatch и family-only provider pin",
+      "description": "До 200 последних mismatch и provider_family_match. Показывает оба источника pin, буквальный response, lookup, выбранное доказательство и его provenance. Family-only подтверждает базового провайдера, но не полный route slug; фильтр сообщённого upstream намеренно не применяется.",
+      "gridPos": {"x": 10, "y": 95, "w": 14, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "WITH facts AS (SELECT c.ts, c.provider, COALESCE(NULLIF(c.requested_model_base,''), c.model) AS requested_model, c.requested_reasoning_effort, c.requested_provider_only, c.requested_provider_allow_fallbacks, c.requested_model_provider, c.requested_model_allow_fallbacks, c.outcome, c.unparsed, c.peek_truncated, c.upstream_provider AS response_provider, c.response_model, e.resolved_upstream_provider AS lookup_provider, ((cardinality(c.requested_provider_only) > 0) IS TRUE) AS body_strict, ((NULLIF(btrim(c.requested_model_provider), '') IS NOT NULL AND c.requested_model_allow_fallbacks IS FALSE) IS TRUE) AS suffix_strict, CASE WHEN c.outcome = 'ok' AND e.status = 'complete' AND NULLIF(btrim(e.resolved_upstream_provider), '') IS NOT NULL THEN e.resolved_upstream_provider WHEN c.outcome = 'ok' AND NOT c.unparsed AND NOT c.peek_truncated AND NULLIF(btrim(c.upstream_provider), '') IS NOT NULL AND NOT (c.provider = 'polzaai' AND lower(btrim(c.upstream_provider)) = 'openrouter') THEN c.upstream_provider ELSE '' END AS provider_evidence, CASE WHEN c.outcome = 'ok' AND e.status = 'complete' AND NULLIF(btrim(e.resolved_upstream_provider), '') IS NOT NULL THEN 'lookup' WHEN c.outcome = 'ok' AND NOT c.unparsed AND NOT c.peek_truncated AND NULLIF(btrim(c.upstream_provider), '') IS NOT NULL AND NOT (c.provider = 'polzaai' AND lower(btrim(c.upstream_provider)) = 'openrouter') THEN 'response' ELSE 'none' END AS provider_evidence_source FROM calls c LEFT JOIN call_route_enrichments e ON c.id=e.call_id AND c.ts=e.call_ts WHERE $__timeFilter(c.ts) AND c.surface IN ('chat','messages') AND c.request_metadata_version = 1 AND c.request_metadata_complete IS TRUE AND c.provider IN (${provider:sqlstring}) AND COALESCE(NULLIF(c.requested_model_base,''), c.model) IN (${model:sqlstring})), matched AS (SELECT *, (NOT body_strict OR EXISTS (SELECT 1 FROM unnest(requested_provider_only) AS pinned(provider_name) WHERE lower(btrim(provider_name)) = lower(btrim(provider_evidence)))) AS body_exact, (NOT body_strict OR EXISTS (SELECT 1 FROM unnest(requested_provider_only) AS pinned(provider_name) WHERE regexp_replace(lower(split_part(btrim(provider_name), '/', 1)), '[^a-z0-9]', '', 'g') = regexp_replace(lower(split_part(btrim(provider_evidence), '/', 1)), '[^a-z0-9]', '', 'g'))) AS body_family, (NOT suffix_strict OR lower(btrim(requested_model_provider)) = lower(btrim(provider_evidence))) AS suffix_exact, (NOT suffix_strict OR regexp_replace(lower(split_part(btrim(requested_model_provider), '/', 1)), '[^a-z0-9]', '', 'g') = regexp_replace(lower(split_part(btrim(provider_evidence), '/', 1)), '[^a-z0-9]', '', 'g')) AS suffix_family FROM facts), classified AS (SELECT *, CASE WHEN NOT body_strict AND NOT suffix_strict THEN CASE WHEN NULLIF(btrim(requested_model_provider), '') IS NOT NULL THEN 'preference_only' ELSE 'not_requested' END WHEN outcome <> 'ok' THEN 'request_failed' WHEN provider_evidence_source = 'none' THEN 'unverifiable' WHEN NOT body_family OR NOT suffix_family THEN 'mismatch' WHEN body_exact AND suffix_exact THEN 'exact_match' ELSE 'provider_family_match' END AS pin_status FROM matched) SELECT ts AS time, provider, requested_model, requested_reasoning_effort, requested_provider_only, requested_provider_allow_fallbacks, requested_model_provider, requested_model_allow_fallbacks, response_provider, response_model, lookup_provider, provider_evidence, provider_evidence_source, pin_status FROM classified WHERE pin_status IN ('mismatch','provider_family_match') ORDER BY ts DESC LIMIT 200"}],
+      "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}}, "overrides": []},
+      "options": {"showHeader": true, "cellHeight": "sm", "footer": {"show": false, "reducer": ["sum"], "countRows": false, "fields": ""}, "sortBy": [{"displayName": "time", "desc": true}]}
+    },
+    {
+      "id": 35,
+      "type": "table",
+      "title": "Буквальные расхождения requested/response model",
+      "description": "До 200 последних строк, где непустая модель ответа буквально отличается от requested model после удаления внешних пробелов. Это не семантическое сравнение: алиасы и эквивалентные версии модели могут иметь разные строки, поэтому панель — диагностический сигнал, не доказательство подмены.",
+      "gridPos": {"x": 0, "y": 104, "w": 24, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT ts AS time, provider, requested_model_base, response_model, requested_reasoning_effort, upstream_provider, outcome FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND request_metadata_version = 1 AND request_metadata_complete IS TRUE AND provider IN (${provider:sqlstring}) AND COALESCE(NULLIF(requested_model_base,''), model) IN (${model:sqlstring}) AND NULLIF(btrim(requested_model_base), '') IS NOT NULL AND NULLIF(btrim(response_model), '') IS NOT NULL AND btrim(requested_model_base) <> btrim(response_model) ORDER BY ts DESC LIMIT 200"}],
+      "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}}, "overrides": []},
+      "options": {"showHeader": true, "cellHeight": "sm", "footer": {"show": false, "reducer": ["sum"], "countRows": false, "fields": ""}, "sortBy": [{"displayName": "time", "desc": true}]}
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Другие сигналы",
+      "gridPos": {"x": 0, "y": 113, "w": 24, "h": 1},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Медианная скорость генерации — provider × model",
+      "description": "completion_tokens в секунду после получения заголовков. Показываются только строки, где известны completion_tokens и stream_ms; это скорость выдачи, не TTFT.",
+      "gridPos": {"x": 0, "y": 114, "w": 12, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "time_series", "rawQuery": true, "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, provider || ' / ' || CASE WHEN model = '' THEN 'не определена' ELSE model END AS metric, percentile_cont(0.5) WITHIN GROUP (ORDER BY completion_tokens::numeric * 1000 / NULLIF(stream_ms, 0)) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND stream AND completion_tokens IS NOT NULL AND stream_ms > 0 AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY 1, 2 ORDER BY 1"}],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1, "min": 0, "custom": {"drawStyle": "line", "lineInterpolation": "smooth", "lineWidth": 2, "fillOpacity": 12, "showPoints": "never", "spanNulls": false}, "color": {"mode": "palette-classic"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "mean"]}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 22,
+      "type": "bargauge",
+      "title": "Кто реально обслуживает трафик",
+      "description": "Доля выбранного трафика по provider × upstream_provider. «не сообщён» означает, что роутер не вернул имя реального backend; это не отдельный провайдер.",
+      "gridPos": {"x": 16, "y": 114, "w": 8, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider || ' / ' || CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END || ' (n=' || count(*) || ')' AS metric, round(100.0 * count(*) / NULLIF(sum(count(*)) OVER (), 0), 1) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, upstream_provider ORDER BY value DESC NULLS LAST"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "decimals": 1, "color": {"mode": "continuous-BlYlRd"}}, "overrides": []},
+      "options": {"orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true, "minVizWidth": 8, "minVizHeight": 18, "reduceOptions": {"values": true, "calcs": ["lastNotNull"], "fields": ""}}
+    },
+    {
+      "id": 25,
+      "type": "stat",
+      "title": "Покрытие upstream attribution",
+      "description": "Доля выбранных provider/model вызовов, где ответ полностью разобран и роутер сообщил реальный backend. Эта панель намеренно не зависит от фильтра upstream, чтобы после выбора имени не превращаться в ложные 100%.",
+      "gridPos": {"x": 12, "y": 114, "w": 4, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT coalesce(round(100.0 * count(*) FILTER (WHERE NOT unparsed AND NOT peek_truncated AND upstream_provider <> '') / NULLIF(count(*), 0), 1), 0) AS value FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring})"}],
+      "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100, "decimals": 1, "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "orange", "value": 50}, {"color": "green", "value": 90}]}}, "overrides": []},
+      "options": {"reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "orientation": "auto", "textMode": "auto", "colorMode": "background", "graphMode": "none", "justifyMode": "auto"}
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "Диагностика unparsed: где теряется разбор",
+      "description": "Разбивка по provider, model и stream. Для non-stream unparsed практически указывает на Content-Encoding. Для stream причина может быть Content-Encoding либо переполнение SSE-окна; текущая схема не хранит их раздельно.",
+      "gridPos": {"x": 0, "y": 122, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider, CASE WHEN model = '' THEN 'не определена' ELSE model END AS model, stream, count(*) AS calls, count(*) FILTER (WHERE unparsed) AS unparsed, round(100.0 * count(*) FILTER (WHERE unparsed) / NULLIF(count(*), 0), 1) AS unparsed_pct, CASE WHEN NOT stream AND count(*) FILTER (WHERE unparsed) > 0 THEN 'Content-Encoding' WHEN stream AND count(*) FILTER (WHERE unparsed) > 0 THEN 'encoding либо SSE-окно' ELSE 'разбор доступен' END AS probable_reason FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model, stream ORDER BY unparsed_pct DESC NULLS LAST, calls DESC"}],
+      "fieldConfig": {
+        "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "unparsed_pct"},
+            "properties": [
+              {"id": "unit", "value": "percent"},
+              {"id": "decimals", "value": 1},
+              {"id": "custom.cellOptions", "value": {"type": "color-background"}},
+              {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 5}, {"color": "red", "value": 20}]}}
+            ]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm", "footer": {"show": false, "reducer": ["sum"], "countRows": false, "fields": ""}, "sortBy": [{"displayName": "unparsed_pct", "desc": true}]}
+    },
+    {
+      "id": 24,
+      "type": "table",
+      "title": "Токены, cache, reasoning и покрытие стоимости",
+      "description": "Дополнительные сигналы по provider × model. Для chat cache_signal_pct показывает покрытие cache detail, но для messages парсер сохраняет только положительный cache_read_input_tokens: там это доля наблюдений с cache hit, а cache_share_pct условен на таких hits. Reasoning coverage отделяет неизвестное от нуля. n_speed — выборка streaming-вызовов для avg_tokens_per_sec.",
+      "gridPos": {"x": 12, "y": 122, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawQuery": true, "rawSql": "SELECT provider, CASE WHEN model = '' THEN 'не определена' ELSE model END AS model, count(*) AS calls, round(100.0 * count(completion_tokens) / NULLIF(count(*), 0), 1) AS token_coverage_pct, round(100.0 * count(cost_reported) / NULLIF(count(*), 0), 1) AS cost_coverage_pct, round(100.0 * count(cached_tokens) / NULLIF(count(prompt_tokens), 0), 1) AS cache_signal_pct, round(100.0 * sum(cached_tokens) / NULLIF(sum(prompt_tokens) FILTER (WHERE cached_tokens IS NOT NULL), 0), 1) AS cache_share_pct, round(100.0 * count(reasoning_tokens) / NULLIF(count(completion_tokens), 0), 1) AS reasoning_coverage_pct, round(100.0 * sum(reasoning_tokens) / NULLIF(sum(completion_tokens) FILTER (WHERE reasoning_tokens IS NOT NULL), 0), 1) AS reasoning_share_pct, count(*) FILTER (WHERE stream AND completion_tokens IS NOT NULL AND stream_ms > 0) AS n_speed, round(avg(completion_tokens::numeric * 1000 / NULLIF(stream_ms, 0)) FILTER (WHERE stream AND completion_tokens IS NOT NULL AND stream_ms > 0), 1) AS avg_tokens_per_sec FROM calls WHERE $__timeFilter(ts) AND surface IN ('chat','messages') AND NOT unparsed AND NOT peek_truncated AND provider IN (${provider:sqlstring}) AND CASE WHEN model = '' THEN 'не определена' ELSE model END IN (${model:sqlstring}) AND CASE WHEN upstream_provider = '' THEN 'не сообщён' ELSE upstream_provider END IN (${upstream:sqlstring}) GROUP BY provider, model ORDER BY calls DESC"}],
+      "fieldConfig": {"defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": false}}, "overrides": [{"matcher": {"id": "byRegexp", "options": "/.*_pct$/"}, "properties": [{"id": "unit", "value": "percent"}, {"id": "decimals", "value": 1}]}]},
+      "options": {"showHeader": true, "cellHeight": "sm", "footer": {"show": false, "reducer": ["sum"], "countRows": false, "fields": ""}, "sortBy": [{"displayName": "calls", "desc": true}]}
+    }
+  ]
+}

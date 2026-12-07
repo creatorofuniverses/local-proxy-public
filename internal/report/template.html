@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proxy report{{if .Host}} - {{.Host}}{{end}}</title>
+<style>
+:root{--bg:#fff;--fg:#1c1f24;--muted:#5b6470;--line:#d9dde3;--head:#f2f4f7}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e6e8eb;--muted:#9aa3ae;--line:#2c3138;--head:#1f2328}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:960px;margin-inline:auto}
+h1{font-size:1.3rem;margin:0 0 4px}
+h2{font-size:1.05rem;margin:28px 0 6px}
+.meta,.note{color:var(--muted);font-size:.85rem;margin:0 0 8px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:max-content;font-size:.85rem}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:var(--head);font-weight:600}
+tr:last-child td{border-bottom:0}
+svg{display:block;width:100%;height:auto;fill:currentColor}
+svg text{fill:currentColor}
+.legend{list-style:none;padding:0;margin:6px 0 0;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.85rem}
+.sw{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+.empty{color:var(--muted)}
+</style>
+</head>
+<body>
+<h1>Proxy report</h1>
+<p class="meta">{{if .Host}}Host {{.Host}}. {{end}}Window {{.Since.UTC.Format "2006-01-02 15:04"}} to {{.Until.UTC.Format "2006-01-02 15:04"}} UTC. Generated {{.Generated.UTC.Format "2006-01-02 15:04"}} UTC.</p>
+
+<h2>Calls per day</h2>
+{{if .Chart}}<div class="scroll" style="padding:8px">{{.Chart}}</div>{{else}}<p class="empty">No calls in this window.</p>{{end}}
+
+{{range .Tables}}
+<h2>{{.Title}}</h2>
+{{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+{{if .Rows}}<div class="scroll"><table>
+<thead><tr>{{range .Columns}}<th>{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>
+{{end}}</tbody>
+</table></div>{{else}}<p class="empty">No rows in this window.</p>{{end}}
+{{end}}
+
+<h2>Fallback file</h2>
+<p class="note">{{.FallbackLines}} event line(s) in the events fallback file: calls that could not be written to the database and are not in the tables above.</p>
+</body>
+</html>

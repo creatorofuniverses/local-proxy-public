@@ -1,0 +1,49 @@
+# Grafana viewer for a dump taken from a portable home (docs/operations.md).
+#
+#   export VIEWER_PG_PASSWORD=... GF_ADMIN_PASSWORD=...
+#   docker compose -f deploy/viewer/compose.yaml up -d
+#   proxy restore --in calls.tar.gz \
+#     --database-url "postgres://proxy:$VIEWER_PG_PASSWORD@127.0.0.1:55433/proxy"
+#   open http://127.0.0.1:3001
+#
+# A separate project (lp-viewer), volume and network: it never touches the
+# main stack in deploy/compose.yaml. The Postgres service is called
+# `postgres` so the provisioned `pg-calls` datasource resolves unchanged.
+name: lp-viewer
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: proxy
+      POSTGRES_PASSWORD: ${VIEWER_PG_PASSWORD:?set VIEWER_PG_PASSWORD}
+      POSTGRES_DB: proxy
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - viewer-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proxy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      # The provisioned datasource reads $POSTGRES_PASSWORD.
+      POSTGRES_PASSWORD: ${VIEWER_PG_PASSWORD:?set VIEWER_PG_PASSWORD}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?set GF_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro,Z
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro,Z
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  viewer-pg:
+    name: lp-viewer-pg

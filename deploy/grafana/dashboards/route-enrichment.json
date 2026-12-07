@@ -1,0 +1,113 @@
+{
+  "id": null,
+  "uid": "local-proxy-route-enrichment",
+  "title": "local-proxy: route enrichment",
+  "description": "Техническое состояние асинхронных lookup OpenRouter, Polza.ai и AllTokens. Буквальные поля ответа и lookup-факты показаны раздельно; этот дашборд не определяет provider-pin compliance.",
+  "tags": ["local-proxy", "enrichment"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {"from": "now-7d", "to": "now"},
+  "templating": {
+    "list": [
+      {
+        "name": "router",
+        "label": "Router",
+        "type": "query",
+        "datasource": {"type": "postgres", "uid": "pg-calls"},
+        "query": "SELECT router AS __text, router AS __value FROM (VALUES ('openrouter'),('polzaai'),('alltokens')) AS supported(router) ORDER BY router",
+        "multi": true,
+        "includeAll": true,
+        "allValue": "openrouter,polzaai,alltokens",
+        "refresh": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "row", "title": "Очередь и lifecycle",
+      "gridPos": {"x": 0, "y": 0, "w": 24, "h": 1}, "collapsed": false, "panels": []
+    },
+    {
+      "id": 2, "type": "table", "title": "Backlog по router и состоянию",
+      "description": "intent — вызовы, ещё не материализованные в job; остальные строки — durable lifecycle enrichment-задач.",
+      "gridPos": {"x": 0, "y": 1, "w": 12, "h": 7},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT router, status, count(*) AS jobs FROM call_route_enrichments e WHERE $__timeFilter(e.call_ts) AND router IN (${router:sqlstring}) AND status IN ('pending','in_progress','retry') GROUP BY router, status UNION ALL SELECT provider AS router, 'intent' AS status, count(*) AS jobs FROM calls c WHERE $__timeFilter(c.ts) AND route_enrichment_pending AND provider IN (${router:sqlstring}) GROUP BY provider ORDER BY router, status"}]
+    },
+    {
+      "id": 3, "type": "table", "title": "Возраст старейшей due-задачи",
+      "description": "Показывает возраст первой готовой к claim задачи и возраст текущей retry-эпохи; будущие next_attempt_at не считаются due.",
+      "gridPos": {"x": 12, "y": 1, "w": 12, "h": 7},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT router, EXTRACT(EPOCH FROM now() - min(next_attempt_at))::bigint AS oldest_due_seconds, EXTRACT(EPOCH FROM now() - min(epoch_started_at))::bigint AS oldest_epoch_seconds FROM call_route_enrichments e WHERE $__timeFilter(e.call_ts) AND router IN (${router:sqlstring}) AND status IN ('pending','retry') AND next_attempt_at <= now() GROUP BY router ORDER BY router"}]
+    },
+    {
+      "id": 4, "type": "barchart", "title": "Lifecycle counts",
+      "description": "Количество job по закрытым состояниям pending/in_progress/retry/complete/terminal за выбранное окно вызовов.",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 7},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT router || ' / ' || status AS series, count(*) AS jobs FROM call_route_enrichments e WHERE $__timeFilter(e.call_ts) AND router IN (${router:sqlstring}) GROUP BY router, status ORDER BY router, status"}]
+    },
+    {
+      "id": 5, "type": "table", "title": "Последний успешный lookup",
+      "description": "Последний completed_at по каждому router; отсутствие строки означает, что успешного lookup в окне ещё не было.",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 7},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT router, max(completed_at) AS last_success FROM call_route_enrichments e WHERE $__timeFilter(e.call_ts) AND router IN (${router:sqlstring}) AND status = 'complete' GROUP BY router ORDER BY router"}]
+    },
+    {
+      "id": 6, "type": "barchart", "title": "Typed error classes",
+      "description": "Только закрытые bounded-классы ошибок; vendor error text и тела ответов не сохраняются.",
+      "gridPos": {"x": 0, "y": 15, "w": 24, "h": 7},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT router || ' / ' || last_error_class AS series, count(*) AS jobs FROM call_route_enrichments e WHERE $__timeFilter(e.call_ts) AND router IN (${router:sqlstring}) AND last_error_class IS NOT NULL GROUP BY router, last_error_class ORDER BY router, last_error_class"}]
+    },
+    {
+      "id": 7, "type": "row", "title": "Покрытие typed-фактов",
+      "gridPos": {"x": 0, "y": 22, "w": 24, "h": 1}, "collapsed": false, "panels": []
+    },
+    {
+      "id": 8, "type": "table", "title": "Lookup coverage",
+      "description": "Покрытие полей считается только среди complete job; provider обязателен, остальные факты независимо nullable.",
+      "gridPos": {"x": 0, "y": 23, "w": 16, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT router, count(*) AS complete_jobs, 100.0 * count(resolved_upstream_provider) / NULLIF(count(*),0) AS provider_coverage_pct, 100.0 * count(resolved_response_model) / NULLIF(count(*),0) AS model_coverage_pct, 100.0 * count(*) FILTER (WHERE resolved_prompt_tokens IS NOT NULL OR resolved_completion_tokens IS NOT NULL OR resolved_reasoning_tokens IS NOT NULL OR resolved_cached_tokens IS NOT NULL) / NULLIF(count(*),0) AS usage_coverage_pct, 100.0 * count(resolved_cost) / NULLIF(count(*),0) AS cost_coverage_pct, 100.0 * count(*) FILTER (WHERE reported_attempt_count IS NOT NULL OR EXISTS (SELECT 1 FROM call_route_attempts a WHERE a.call_id=e.call_id AND a.call_ts=e.call_ts)) / NULLIF(count(*),0) AS attempt_coverage_pct FROM call_route_enrichments e WHERE $__timeFilter(e.call_ts) AND router IN (${router:sqlstring}) AND status = 'complete' GROUP BY router ORDER BY router"}]
+    },
+    {
+      "id": 9, "type": "table", "title": "Стоимость lookup по единице",
+      "description": "Стоимость группируется по канонической единице адаптера; credits и RUB никогда не суммируются вместе.",
+      "gridPos": {"x": 16, "y": 23, "w": 8, "h": 8},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT router, resolved_cost_currency, count(resolved_cost) AS priced_jobs, sum(resolved_cost) AS total_cost FROM call_route_enrichments e WHERE $__timeFilter(e.call_ts) AND router IN (${router:sqlstring}) AND status = 'complete' AND resolved_cost IS NOT NULL GROUP BY router, resolved_cost_currency ORDER BY router, resolved_cost_currency"}]
+    },
+    {
+      "id": 10, "type": "row", "title": "Буквальный ответ и lookup рядом",
+      "gridPos": {"x": 0, "y": 31, "w": 24, "h": 1}, "collapsed": false, "panels": []
+    },
+    {
+      "id": 11, "type": "table", "title": "Response vs lookup provider/model",
+      "description": "Диагностическое сравнение двух источников без coalesce в effective provider и без изменения compliance-семантики.",
+      "gridPos": {"x": 0, "y": 32, "w": 24, "h": 10},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT c.ts AS time, e.router, c.id AS call_id, e.lookup_generation_id, e.lookup_id_source, c.upstream_provider AS response_provider, e.resolved_upstream_provider AS lookup_provider, c.response_model AS response_model, e.resolved_response_model AS lookup_model, CASE WHEN NULLIF(btrim(c.upstream_provider),'') IS NULL THEN 'response_unknown' WHEN lower(btrim(c.upstream_provider)) = lower(btrim(e.resolved_upstream_provider)) THEN 'equal' ELSE 'different' END AS provider_relation FROM call_route_enrichments e JOIN calls c ON c.id=e.call_id AND c.ts=e.call_ts WHERE $__timeFilter(e.call_ts) AND e.router IN (${router:sqlstring}) AND e.status = 'complete' ORDER BY c.ts DESC LIMIT 200"}]
+    },
+    {
+      "id": 12, "type": "table", "title": "Provider attempts",
+      "description": "Allowlisted provider/model/status по попыткам OpenRouter; никакие endpoint IDs, latency payloads или тексты ошибок не сохраняются.",
+      "gridPos": {"x": 0, "y": 42, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT e.call_ts AS time, e.router, e.lookup_generation_id, a.attempt_no, a.provider_name, a.model, a.http_status FROM call_route_enrichments e JOIN call_route_attempts a ON a.call_id=e.call_id AND a.call_ts=e.call_ts WHERE $__timeFilter(e.call_ts) AND e.router IN (${router:sqlstring}) ORDER BY e.call_ts DESC, a.attempt_no LIMIT 200"}]
+    },
+    {
+      "id": 13, "type": "table", "title": "Последние terminal job",
+      "description": "Операторская очередь для явного requeue: только call/generation ID, router, версия, счётчики и bounded error class.",
+      "gridPos": {"x": 12, "y": 42, "w": 12, "h": 9},
+      "datasource": {"type": "postgres", "uid": "pg-calls"},
+      "targets": [{"refId": "A", "format": "table", "rawSql": "SELECT call_ts AS time, router, call_id, lookup_generation_id, lookup_version, attempt_epoch, epoch_try_count, total_try_count, last_error_class, updated_at FROM call_route_enrichments e WHERE $__timeFilter(e.call_ts) AND router IN (${router:sqlstring}) AND status = 'terminal' ORDER BY updated_at DESC LIMIT 200"}]
+    }
+  ]
+}
