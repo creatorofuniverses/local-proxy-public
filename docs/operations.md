@@ -19,11 +19,20 @@ For remote access, keep the loopback binding and use SSH port forwarding from a 
 
 ## Manage project keys
 
-Run these examples from `deploy/` with `DB_URL` set to the `database_url` in `config.yaml`. `keys` and `export` accept `--database-url` or `DATABASE_URL`.
+Issue a separate virtual key for each agent or application. Your provider credentials stay on the proxy host. This example issues two keys for the same project and limits both to OpenRouter. Revoke either key independently when its agent no longer needs it.
+
+For Portable, run these commands next to `./proxy`.
+
+```sh
+./proxy portable --home ./lp-home keys issue --project demo --providers openrouter --note research-agent
+./proxy portable --home ./lp-home keys issue --project demo --providers openrouter --note coding-agent
+```
+
+For Compose, run these examples from `deploy/` with `DB_URL` set to the `database_url` in `config.yaml`. `keys` and `export` accept `--database-url` or `DATABASE_URL`.
 
 ```sh
 docker compose exec -T proxy /proxy keys issue --database-url "$DB_URL" \
-  --project demo --providers openrouter --expires 720h
+  --project demo --providers openrouter --note research-agent --expires 720h
 docker compose exec -T proxy /proxy keys list --database-url "$DB_URL" --project demo
 ```
 
@@ -31,7 +40,7 @@ docker compose exec -T proxy /proxy keys list --database-url "$DB_URL" --project
 
 ## Set project budgets
 
-A budget applies to one `(project, provider)` pair and all its virtual keys. Use the `cost_currency` unit for that provider. Add the budget to `config.yaml` and restart the proxy.
+This example caps project `demo` at 10 OpenRouter credits per calendar month. Both agent keys above count toward the same cap. Add `budgets` to `lp-home/config.yaml` for Portable or `deploy/config.yaml` for Compose. Limits use the provider’s configured `cost_currency`.
 
 ```yaml
 budgets:
@@ -39,8 +48,10 @@ budgets:
     provider: openrouter
     limit: 10
     period: month
-    mode: warn
+    mode: enforce
 ```
+
+To apply the change, run `./proxy portable --home ./lp-home stop` and `./proxy portable --home ./lp-home start`, or run `docker compose up -d --force-recreate proxy enricher` from `deploy/`.
 
 `period` can be `day` or `month` (calendar boundaries in UTC) or `total` (the default, with optional `since: YYYY-MM-DD`). `warn` forwards requests and logs a warning once per period when the cap is reached. The default `enforce` checks `POST` requests and returns HTTP 402 (`project_budget_exceeded`) when recorded spend reaches the limit. Until the first successful spend snapshot, an enforced budget returns HTTP 503 (`project_budget_unavailable`). Budget refusals do not enter `calls`.
 
@@ -48,7 +59,7 @@ Enforcement is approximate. Concurrent calls may exceed the cap, lookup-only cos
 
 ## Read the telemetry
 
-- Start with **local-proxy: модели и провайдеры** in Grafana for call counts, latency, failures, attribution, and data coverage. TTFT measures time to the first useful streaming output. Use total duration for non-streaming calls. Check sample counts and data coverage before interpreting differences across routers. Keep the backend filter set to **All** when analyzing router reliability so calls without backend attribution stay in the results.
+- Open the [portable HTML report](../README.md#3-open-the-html-report) or **local-proxy: модели и провайдеры** in Grafana for call counts, latency, failures, attribution, and data coverage. TTFT measures time to the first useful streaming output. Use total duration for non-streaming calls. Check sample counts and data coverage before interpreting differences across routers. Keep the backend filter set to **All** when analyzing router reliability so calls without backend attribution stay in the results.
 - **Failures per 1,000** applies to parsed Chat Completions and Messages calls within the request metadata capture window. The calculation includes upstream credential errors and certain client aborts. The HTML report also shows an operational error-and-abort rate across all recorded surfaces. [Schema and metric definitions](schema.md) · [SQL queries](queries.sql)
 - **Provider pinning** is a request to the upstream router to use a specific backend. Compliance depends on the evidence available for that call. The `enricher` worker handles OpenRouter generation lookups, Polza.ai history, and AllTokens route explanations in the background. Its results are stored alongside the response metadata. The dashboard distinguishes exact matches, provider-family matches, mismatches, failed requests, and calls where compliance cannot be verified.
 - **Cost** comes from provider responses or supported lookups. Keep each unit separate. Check `budget_uncounted_calls` and the cost coverage in the report before relying on spend totals.

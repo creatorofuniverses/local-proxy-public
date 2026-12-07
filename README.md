@@ -2,9 +2,15 @@
 
 [Русская версия](README.ru.md)
 
-**A self-hosted HTTP proxy for measuring real LLM API traffic.** Keep provider credentials on your machine, give each project a revocable key, and inspect its calls in an HTML report or in Grafana.
+**A self-hosted HTTP proxy for LLM APIs.** Use it to measure real traffic, give agents scoped access, and cap project spending.
 
-Use local-proxy when your applications already speak the provider's API and you want to know which calls fail, how long they take, how much they cost when cost is reported, and whether a router honored a requested backend. For example, you can compare OpenRouter and Polza.ai on traffic your apps already send or trace a spike in timeouts to a particular router and model.
+## What you can do
+
+1. **Measure real LLM calls.** Point your existing clients at the proxy. Use the HTML report or Grafana to see failures, latency, token usage, reported cost, and the backend the provider selected when known. [Read the telemetry](docs/operations.md#read-the-telemetry)
+2. **Give each agent its own key.** Keep your real API keys on the proxy host. Issue as many virtual `lp_…` keys as your agents need, and restrict or revoke each one independently. The proxy removes the agent’s authorization headers and uses its own credentials with the provider. [Issue project keys](docs/operations.md#manage-project-keys)
+3. **Limit what a project can spend.** Set a cap for a project at a provider, for example 10 OpenRouter credits per month. All the project’s keys share the cap. The proxy can block new `POST` requests once recorded spend reaches it. [Set a budget](docs/operations.md#set-project-budgets)
+
+You can use all three together in either deployment option below.
 
 ## Choose how to run
 
